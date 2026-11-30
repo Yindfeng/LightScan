@@ -33,9 +33,16 @@ class Source:
     taken: float
     stamp: tuple[int, int]
 
+    original: Path | None = None
+    original_stamp: tuple[int, int] | None = None
+
+    @property
+    def name(self):
+        return (self.original or self.path).name
+
     @property
     def title(self):
-        return self.path.name if self.kind == "image" and not self.index else f"{self.path.name} · {self.index + 1}"
+        return self.name if self.kind == "image" and not self.index else f"{self.name} · {self.index + 1}"
 
 
 @dataclass(frozen=True)
@@ -67,6 +74,7 @@ class Geometry:
     mesh: TableMesh | None = None
     surface: np.ndarray | None = field(default=None, compare=False, repr=False)
     mesh_turns: int = 0
+    model_notice: str = ""
 
 
 def page_mm(page, aspect):

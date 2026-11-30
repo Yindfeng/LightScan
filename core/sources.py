@@ -11,6 +11,7 @@ import numpy as np
 import pymupdf as pdf
 from PIL import Image, ImageOps
 
+from .errors import DocumentError
 from .model import Source
 
 FORMATS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".pdf"}
@@ -22,7 +23,7 @@ pdf.TOOLS.mupdf_display_warnings(False)
 cv2.setNumThreads(1)
 
 
-class InputError(ValueError):
+class InputError(DocumentError):
     pass
 
 
@@ -36,7 +37,7 @@ def stamp(path):
 
 
 def verify(source):
-    if stamp(source.path) != source.stamp:
+    if (source.original is not None and stamp(source.original) != source.original_stamp) or stamp(source.path) != source.stamp:
         raise InputError("源文件已变化，请重新导入。")
 
 
@@ -45,10 +46,11 @@ def check_size(w, h):
         raise InputError("尺寸超过安全处理范围（5500 万像素，单边 32000 像素）。")
 
 
-def discover(paths):
+def discover(paths, extra_formats=()):
+    formats = FORMATS.union(extra_formats)
     for p in map(Path, paths):
         if p.is_dir():
-            yield from sorted((f for f in p.rglob("*") if f.is_file() and f.suffix.lower() in FORMATS), key=natural)
+            yield from sorted((f for f in p.rglob("*") if f.is_file() and f.suffix.lower() in formats), key=natural)
         else:
             yield p
 
@@ -88,17 +90,22 @@ def inspect(path, checkpoint=lambda: None):
             im.seek(i)
             w, h = im.size
             check_size(w, h)
-            exif = im.getexif()
+            orientation = 1
             try:
+                exif = im.getexif()
+                orientation = exif.get(274, 1)
                 date_text = exif.get(36867) or exif.get_ifd(34665).get(36867) or exif.get(306)
                 if date_text:
                     date = datetime.strptime(date_text, "%Y:%m:%d %H:%M:%S").timestamp()
-            except (ValueError, TypeError, OSError):
+            except (ValueError, TypeError, OSError, OverflowError, SyntaxError, ZeroDivisionError):
                 pass
-            dx, dy = im.info.get("dpi", (300, 300))
-            dx = dx if 36 <= dx <= 2400 else 300
-            dy = dy if 36 <= dy <= 2400 else 300
-            if exif.get(274, 1) in (5, 6, 7, 8):
+            try:
+                dx, dy = map(float, im.info.get("dpi", (300, 300)))
+                dx = dx if 36 <= dx <= 2400 else 300
+                dy = dy if 36 <= dy <= 2400 else 300
+            except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+                dx = dy = 300
+            if orientation in (5, 6, 7, 8):
                 w, h, dx, dy = h, w, dy, dx
             results.append(Source(path, i, "image", (w, h), (w*25.4/dx, h*25.4/dy), date, sig))
     return results

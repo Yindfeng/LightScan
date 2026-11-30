@@ -1,16 +1,19 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 import os
 import threading
 from tempfile import NamedTemporaryFile
+from uuid import uuid4
 
 import psutil
 from PIL import Image
 
+from .conversion import convert, WORD
+from .errors import describe_error
 from .enhance import process
 from .geometry import analyze
-from .sources import discover, inspect, read_rgb, InputError
+from .sources import discover, inspect, read_rgb, InputError, stamp
 
 
 class Cancelled(Exception):
@@ -33,17 +36,32 @@ def concurrency():
     return max(1, min(3, (os.cpu_count() or 2)//2, psutil.virtual_memory().available//(1100*1024**2)))
 
 
-def import_job(paths, control):
+def import_job(paths, control, cache=None):
     pages, errors, inputs = [], [], set()
-    for path in discover(paths):
+    for path in discover(paths, (".doc", ".docx") if cache is not None else ()):
         control.check()
-        inputs.add(path.resolve())
         try:
-            pages.extend(inspect(path, control.check))
+            path = path.resolve()
+            inputs.add(path)
+            if path.suffix.lower() in {".doc", ".docx"} and cache is not None:
+                before = stamp(path)
+                rendered = Path(cache)/(uuid4().hex + ".pdf")
+                try:
+                    convert(path, rendered, WORD, None, inputs, control.check, lambda *_: None)
+                    rendered_pages = inspect(rendered, control.check)
+                    if stamp(path) != before:
+                        raise InputError("源文件已变化，请重新导入。")
+                    pages.extend(replace(s, original=path, original_stamp=before,
+                                         taken=path.stat().st_mtime) for s in rendered_pages)
+                except BaseException:
+                    rendered.unlink(missing_ok=True)
+                    raise
+            else:
+                pages.extend(inspect(path, control.check))
         except Cancelled:
             raise
         except Exception as exc:
-            msg = str(exc) if isinstance(exc, InputError) else "无法读取，文件可能损坏或无访问权限。"
+            msg = describe_error(exc, "导入")
             errors.append(f"{path.name}　{msg}")
     return pages, errors, inputs
 

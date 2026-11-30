@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir
+import os
 import msvcrt
 import shutil
 import stat
@@ -8,11 +9,19 @@ import stat
 class SessionCache:
     """A Windows byte-range lock distinguishes live sessions from crash leftovers."""
     def __init__(self):
-        root = Path(gettempdir())/"LightScan-preview"
-        root.mkdir(exist_ok=True)
-        for entry in root.glob("session-*"):
-            self._reap(entry)
-        self.folder = TemporaryDirectory(prefix="session-", dir=root)
+        roots = [Path(gettempdir())/"LightScan-preview"]
+        if os.environ.get("LOCALAPPDATA"):
+            roots.append(Path(os.environ["LOCALAPPDATA"])/"LightScan"/"preview")
+        for i, root in enumerate(roots):
+            try:
+                root.mkdir(parents=True, exist_ok=True)
+                for entry in root.glob("session-*"):
+                    self._reap(entry)
+                self.folder = TemporaryDirectory(prefix="session-", dir=root)
+                break
+            except OSError:
+                if i == len(roots)-1:
+                    raise
         self.name = self.folder.name
         self.lease = (Path(self.name)/".lightscan-session").open("w+b")
         self.lease.write(b"1")

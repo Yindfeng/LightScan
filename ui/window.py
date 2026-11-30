@@ -19,6 +19,7 @@ from core.geometry import valid_quad
 from core.jobs import Cancelled, Control, concurrency, import_job, preview_job
 from core.model import Page
 from core.sources import InputError, natural
+from core.errors import describe_error
 from .panels import ExportDialog, button, title
 from .conversion import ConversionDialog
 from .preview import Preview, VIEWS
@@ -28,7 +29,7 @@ from .page_list import PageList, PageDelegate
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("轻扫 LightScan 1.4.1")
+        self.setWindowTitle("轻扫 LightScan 1.4.2")
         self.setAcceptDrops(True)
         screen = QApplication.primaryScreen().availableGeometry()
         self.resize(min(1140, int(screen.width()*.96)), min(780, int(screen.height()*.93)))
@@ -243,15 +244,19 @@ class Window(QMainWindow):
             state = "处理失败"
         elif data:
             state = "保留矢量" if page.native else "需检查四角" if data.geom.review else "已处理"
+            if data.geom.model_notice:
+                state = "兼容处理 · 待检查"
             item.setIcon(QIcon(str(data.thumb)))
         else:
             state = "已取消" if self.stopped else "待处理"
-        item.setText(f"{page.source.path.name}\n第 {i+1} 页 · {state}")
+        item.setText(f"{page.source.name}\n第 {i+1} 页 · {state}")
         extra = self.errors.get(key, "")
         if data and not page.native:
             extra = "手动裁剪" if page.corners else f"边缘评分 {data.geom.confidence:.0%}"
-            if data.geom.review:
-                extra += " · 已保留完整画面"
+            if data.geom.model_notice:
+                extra = data.geom.model_notice
+            elif data.geom.review:
+                extra += " · 请核对纸边"
         item.setToolTip(f"{page.source.title}\n{state}　{extra}")
         item.setSizeHint(QSize(150, 68))
 
@@ -313,7 +318,7 @@ class Window(QMainWindow):
     def pick(self, *_ , insert=False):
         if self.importing or self.exporting:
             return
-        paths, _ = QFileDialog.getOpenFileNames(self, "导入文档", "", "文档 (*.jpg *.jpeg *.png *.webp *.bmp *.tif *.tiff *.pdf)")
+        paths, _ = QFileDialog.getOpenFileNames(self, "导入文档", "", "文档 (*.jpg *.jpeg *.png *.webp *.bmp *.tif *.tiff *.pdf *.doc *.docx)")
         if paths:
             self.start_import(paths, self.active().uid if insert and self.active() else None)
 
@@ -333,7 +338,7 @@ class Window(QMainWindow):
             self.reset_control()
         self.importing = True
         self.task.setText("正在读取文件")
-        future = self.pool.submit(import_job, paths, self.control)
+        future = self.pool.submit(import_job, paths, self.control, self.cache)
         self.pending[future] = ("import", anchor)
         self.status()
 
@@ -366,8 +371,8 @@ class Window(QMainWindow):
         self.refresh()
 
     def sort_pages(self, index):
-        keys = [lambda p: (natural(p.source.path.name), p.source.index), lambda p: p.order,
-                lambda p: (p.source.taken, natural(p.source.path.name), p.source.index)]
+        keys = [lambda p: (natural(p.source.name), p.source.index), lambda p: p.order,
+                lambda p: (p.source.taken, natural(p.source.name), p.source.index)]
         self.change(sorted(self.pages, key=keys[index]))
 
     def moved(self, *_):
@@ -503,13 +508,22 @@ class Window(QMainWindow):
     def export_dialog(self):
         if not self.pages or self.exporting or self.importing:
             return
-        pages = [p for p in self.pages if p.scan_key() not in self.errors]
-        if not pages:
-            QMessageBox.information(self, "无法导出", "请检查失败页面，或重新导入文件。")
-            return
-        if len(pages) < len(self.pages) and QMessageBox.question(self, "部分页面处理失败",
-                f"跳过 {len(self.pages)-len(pages)} 个失败页面，仅导出其余 {len(pages)} 页？") != QMessageBox.Yes:
-            return
+        pages = list(self.pages)
+        failed = [p for p in pages if p.scan_key() in self.errors]
+        if failed:
+            box = QMessageBox(QMessageBox.Warning, "预览未完成",
+                              f"{len(failed)} 页预览失败。可以重新读取源文件并尝试导出。", parent=self)
+            box.setDetailedText("\n".join(f"{p.source.title}　{self.errors[p.scan_key()]}" for p in failed))
+            retry = box.addButton("重新处理并导出全部", QMessageBox.AcceptRole)
+            skip = (box.addButton("仅导出其余页面", QMessageBox.ActionRole)
+                    if len(failed) < len(pages) else None)
+            box.addButton(QMessageBox.Cancel)
+            box.setDefaultButton(retry)
+            box.exec()
+            if skip is not None and box.clickedButton() == skip:
+                pages = [p for p in pages if p.scan_key() not in self.errors]
+            elif box.clickedButton() != retry:
+                return
         dlg = ExportDialog(self, pages, self.results)
         while dlg.exec() == QDialog.Accepted:
             name = dlg.name.text().strip()
@@ -605,7 +619,8 @@ class Window(QMainWindow):
             except Cancelled:
                 pass
             except Exception as exc:
-                msg = str(exc) if isinstance(exc, (InputError, ExportError)) else "读取或写入失败，请检查文件、可用空间和访问权限。"
+                msg = describe_error(exc, {"preview": "预览", "export": "导出", "detail": "载入原图",
+                                           "import": "导入", "convert": "文档转换"}.get(kind, "处理"))
                 if kind == "preview":
                     self.errors[value.scan_key()] = msg
                     self.update_item(value)

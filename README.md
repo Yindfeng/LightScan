@@ -1,4 +1,4 @@
-# 轻扫 LightScan 1.4.1
+# 轻扫 LightScan 1.4.2
 
 将照片拖进窗口，即可得到白底清晰的扫描页。软件在本机校正拍摄角度、均匀纸面亮度并增强墨迹，用同一种效果处理每张照片。
 
@@ -6,11 +6,13 @@
 
 ## 开始使用
 
-Windows 10/11 x64 用户可直接下载 [中文安装程序](https://github.com/Yindfeng/LightScan/releases/download/v1.4.1/LightScan-1.4.1-Windows-x64-Setup.exe)。安装时可以勾选“创建桌面快捷方式”，也可以从开始菜单打开轻扫。在 Windows 的“已安装的应用”中可卸载。
+Windows 10/11 x64 用户可直接下载 [中文安装程序](https://github.com/Yindfeng/LightScan/releases/download/v1.4.2/LightScan-1.4.2-Windows-x64-Setup.exe)。安装时可以勾选“创建桌面快捷方式”，也可以从开始菜单打开轻扫。在 Windows 的“已安装的应用”中可卸载。
 
 1. 完整解压 Windows x64 便携包，双击 `LightScan.exe`。程序和同目录的 `_internal` 需要放在一起。
 2. 拖入照片、PDF 或文件夹。左侧缩略图按顺序排列，中央默认显示扫描结果。文件夹递归读取，支持 JPG、JPEG、PNG、WEBP、BMP、TIFF 和 PDF，大批量材料可在后台处理。
 3. 检查结果后点击导出。默认生成一份 A4、300 DPI 的合并 PDF。可在导出时更改保存位置、纸张、方向、页边距、分辨率和压缩品质，也可选择逐页 PDF、JPG 或 PNG。
+
+当本机无法运行随包的定位或方向模型时，页面会标记“兼容处理”，仍可使用本地几何检测与扫描增强。预览失败时，导出窗口可重新读取源文件。
 
 ## 看图和整理
 
@@ -23,7 +25,7 @@ Windows 10/11 x64 用户可直接下载 [中文安装程序](https://github.com/
 
 ## Word 与 PDF 互转
 
-在“更多”中选择相应转换工具。单独拖入 DOC 或 DOCX 可直接进入 Word 转 PDF。
+在“更多”中选择相应转换工具。单独拖入 DOC 或 DOCX 可直接进入 Word 转 PDF。混合拖入 Word、图片及 PDF 时，轻扫先在本机把 Word 排版为临时 PDF，再按导入顺序合并。Word 排版需要本机的桌面版 Microsoft Word 或 LibreOffice Writer。
 
 - **Word 转 PDF**按原文档版式转换，使用本机桌面版 Microsoft Word，或已安装的 LibreOffice Writer。DOCX 中外部链接的模板或图片需要先嵌入副本。
 - **PDF 转 Word**无需安装 Word。需要每张扫描件完整占一页时，选择“保留页面外观”。横页和竖页按各自方向排版，纸张尺寸超出 Word 上限时，纸张与图片一起按比例缩至 297 mm 长边。普通的单张满版 JPEG 扫描页直接嵌入原图。

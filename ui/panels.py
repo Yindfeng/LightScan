@@ -1,6 +1,7 @@
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
+from PySide6.QtCore import QStandardPaths
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QWidget, QFormLayout, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
@@ -57,7 +58,7 @@ class ExportDialog(QDialog):
         form.setSpacing(10)
         self.kind = combo(KINDS)
         self.name = QLineEdit("轻扫文档")
-        self.folder = QLineEdit(str(Path.home()/"Documents"))
+        self.folder = QLineEdit(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or str(Path.home()))
         if not Path(self.folder.text()).is_dir():
             self.folder.setText(str(Path.home()))
         row = QHBoxLayout()

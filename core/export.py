@@ -8,6 +8,7 @@ from pathlib import Path
 import pymupdf as pdf
 from PIL import Image
 
+from .errors import DocumentError
 from .enhance import process
 from .geometry import analyze
 from .model import placement
@@ -18,7 +19,7 @@ PRESETS = {"高清打印": (300, 94), "日常办公": (200, 86), "小体积提�
 PT = 72/25.4
 
 
-class ExportError(ValueError):
+class ExportError(DocumentError):
     pass
 
 

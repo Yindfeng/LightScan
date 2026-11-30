@@ -1,23 +1,10 @@
 """Validate a learned document surface against observed paper edges in the photo."""
-from functools import lru_cache
-from pathlib import Path
 
 import cv2 as cv
 import numpy as np
-import onnxruntime as ort
+from .local_models import infer
 
 from .sources import check_size
-
-
-@lru_cache(maxsize=1)
-def _session():
-    opts = ort.SessionOptions()
-    opts.intra_op_num_threads = 2
-    opts.inter_op_num_threads = 1
-    opts.log_severity_level = 3
-    ort.disable_telemetry_events()
-    model = Path(__file__).resolve().parents[1]/"assets"/"page-grid.onnx"
-    return ort.InferenceSession(str(model), opts, providers=["CPUExecutionProvider"])
 
 
 def _boundary(strip, along, predicted, direction):
@@ -102,9 +89,8 @@ def detect_surface(rgb):
     h,w = rgb.shape[:2]
     if min(w,h)<96 or max(w,h)>5*min(w,h):
         return None
-    session = _session()
     tensor = np.ascontiguousarray(rgb[:,:,::-1].transpose(2,0,1)[None],np.float32)/255
-    g = (session.run(None,{session.get_inputs()[0].name:tensor})[0][0].transpose(1,2,0)+1)*.5
+    g = (infer("page-grid.onnx", 2, tensor)[0].transpose(1,2,0)+1)*.5
     if not np.isfinite(g).all():
         return None
     lab = cv.GaussianBlur(cv.cvtColor(rgb,cv.COLOR_RGB2LAB),(3,3),.7)

@@ -14,6 +14,7 @@ import time
 
 import psutil
 
+from .errors import describe_error
 from .export import ExportError, commit, fingerprint, guard
 
 WORD = "Word 转 PDF"
@@ -50,11 +51,14 @@ def office_renderer():
             return "word"
     except OSError:
         pass
-    for path in (shutil.which("soffice.com"),
-                 str(Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"LibreOffice/program/soffice.com"),
-                 str(Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)"))/"LibreOffice/program/soffice.com")):
-        if path and Path(path).is_file():
-            return path
+    for executable in ("soffice.com", "soffice.exe"):
+        paths = [shutil.which(executable)]
+        for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
+            if os.environ.get(key):
+                paths.append(Path(os.environ[key])/"LibreOffice"/"program"/executable)
+        for path in paths:
+            if path and Path(path).is_file():
+                return str(path)
     raise ExportError("Word 转 PDF 需要本机桌面版 Microsoft Word 或 LibreOffice Writer。请安装任一软件后再转换。")
 
 
@@ -69,6 +73,19 @@ def word_pdf(source, output, folder):
                         if rel.get("TargetMode") == "External" and not rel.get("Type", "").endswith("/hyperlink"):
                             raise ExportError("文档含外部链接图片、模板或其他资源。请在 Word 中将资源嵌入副本，再离线转换。")
     renderer = office_renderer()
+    # Office can reject valid files with long absolute names even when Python
+    # and Explorer can read them. Keep the copy inside the private transaction.
+    if len(str(source)) >= 218:
+        local_source = folder/("input" + source.suffix.lower())
+        shutil.copy2(source, local_source)
+        if os.name == "nt":
+            try:
+                zone = Path(str(source)+":Zone.Identifier").read_bytes()
+            except FileNotFoundError:
+                pass
+            else:
+                Path(str(local_source)+":Zone.Identifier").write_bytes(zone)
+        source = local_source
     if renderer != "word":
         # Isolate settings, recovery files, and macro policy from any open office session.
         profile = folder/"lo-profile"
@@ -409,7 +426,7 @@ def worker(source, folder, mode):
         write_status(folder, "done.json", {"ok": True, "scans": scans})
         return 0
     except Exception as exc:
-        msg = str(exc) if isinstance(exc, ExportError) else "转换失败，请检查文件是否加密、损坏或包含不支持的内容。"
+        msg = describe_error(exc, "Word 排版" if source.suffix.lower() in {".doc", ".docx"} else "PDF 转 Word")
         write_status(folder, "done.json", {"ok": False, "message": msg})
         return 1
 
@@ -451,8 +468,8 @@ def convert(source, destination, mode, expected, protected, check, progress):
     if not before:
         raise ExportError("找不到源文件。")
     check()
-    with TemporaryDirectory(prefix=".lightscan-", dir=destination.parent) as temp:
-        folder = Path(temp)
+    with TemporaryDirectory(prefix=".lightscan-", dir=destination.parent) as temp, TemporaryDirectory(prefix="lsw-") as local:
+        folder = Path(local)
         entry = [] if getattr(sys, "frozen", False) else [str(Path(__file__).resolve().parents[1]/"main.py")]
         args = [sys.executable, *entry, "--conversion-worker", str(source), str(folder), mode]
         proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -479,6 +496,9 @@ def convert(source, destination, mode, expected, protected, check, progress):
         if fingerprint(source) != before:
             raise ExportError("转换期间源文件已变化，请重新转换。")
         guard([destination], [source, *protected])
-        commit([folder/("result"+required)], [destination], {destination: expected}, folder)
+        staging = Path(temp)
+        staged = staging/("result"+required)
+        shutil.copyfile(folder/staged.name, staged)
+        commit([staged], [destination], {destination: expected}, staging)
         return destination, result.get("scans", 0)
 

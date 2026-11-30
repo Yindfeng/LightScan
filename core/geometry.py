@@ -8,6 +8,7 @@ import cv2 as cv
 import numpy as np
 
 from .model import Geometry
+from .local_models import ModelUnavailable
 from .surface import detect_surface, rectify
 from .corners import learned_boundary
 from .visible_edges import visible_edges
@@ -212,7 +213,7 @@ def _clipped_paper(gray, cut, contour):
                     outline=tuple(tuple(map(float, p)) for p in outline))
 
 
-def detect(rgb):
+def detect(rgb, use_models=True):
     sample = small(rgb, 880)
     h, w = sample.shape[:2]
     if min(h, w) < 45:
@@ -222,7 +223,7 @@ def detect(rgb):
     if full is not None:
         return full
     # Cross-check neural predictions against color steps before cropping.
-    learned = learned_boundary(sample)
+    learned = learned_boundary(sample) if use_models else None
     if learned is not None:
         quad, score = learned
         return Geometry(quad, score, False)
@@ -389,12 +390,15 @@ def orientation(rgb):
     x, y = (w-side)//2, (h-side)//2
     inp = cv.resize(rgb[y:y+side, x:x+side], (224, 224)).astype(np.float32)/255
     inp = (inp-np.float32([.485, .456, .406]))/np.float32([.229, .224, .225])
-    with _net_lock:
-        if _net is None:
-            model = Path(__file__).resolve().parents[1]/"assets"/"orientation.onnx"
-            _net = cv.dnn.readNetFromONNX(np.frombuffer(model.read_bytes(), np.uint8))
-        _net.setInput(inp.transpose(2, 0, 1)[None].copy())
-        probs = _net.forward().ravel()
+    try:
+        with _net_lock:
+            if _net is None:
+                model = Path(__file__).resolve().parents[1]/"assets"/"orientation.onnx"
+                _net = cv.dnn.readNetFromONNX(np.frombuffer(model.read_bytes(), np.uint8))
+            _net.setInput(inp.transpose(2, 0, 1)[None].copy())
+            probs = _net.forward().ravel()
+    except (OSError, cv.error) as exc:
+        raise ModelUnavailable("orientation.onnx") from exc
     return int(np.argmax(probs)) if probs.max() >= .82 else 0
 
 
@@ -462,6 +466,14 @@ def surface_plane(surface, outline):
 
 
 def analyze(rgb, page):
+    try:
+        return _analyze(rgb, page, True)
+    except ModelUnavailable as exc:
+        geom = _analyze(rgb, page, False)
+        return replace(geom, review=True, model_notice=f"已使用兼容算法，请核对方向和纸边（{exc}）。")
+
+
+def _analyze(rgb, page, use_models):
     if page.native:
         return Geometry(None, 1., False)
     if page.corners is not None:
@@ -470,12 +482,12 @@ def analyze(rgb, page):
         # A PDF scan already has a page boundary. Avoid cutting off margins.
         base = Geometry(None, 1., False)
     else:
-        base = detect(rgb)
+        base = detect(rgb, use_models)
     if base.review and page.source.kind == "image" and page.corners is None:
         visible = visible_edges(small(rgb, 650))
         if visible is not None and visible[1] >= .88:
             base = Geometry(visible[0], visible[1], False)
-    if base.review and page.source.kind == "image" and page.corners is None:
+    if use_models and base.review and page.source.kind == "image" and page.corners is None:
         turns = orientation(rgb)
         upright = np.ascontiguousarray(np.rot90(small(rgb, 880), turns))
         surface = detect_surface(upright)
@@ -503,7 +515,7 @@ def analyze(rgb, page):
         # the operator should check any content outside the camera frame.
         base = replace(base, review=True)
     straight = rectify(rgb,base.surface) if base.surface is not None else warp(rgb,base.corners)
-    turns = orientation(straight)
+    turns = orientation(straight) if use_models else 0
     if page.source.kind == "image" and page.corners is None:
         grid = table_frame(straight) if base.outline else None
         aligned = warp(rgb, base.corners, grid) if grid is not None else straight

@@ -1,28 +1,14 @@
 """Local heatmap inference, followed by independent checks on all four edges."""
-from functools import lru_cache
-from pathlib import Path
 
 import cv2 as cv
 import numpy as np
-import onnxruntime as ort
-
-
-@lru_cache(maxsize=1)
-def session():
-    ort.disable_telemetry_events()
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = 1
-    options.inter_op_num_threads = 1
-    options.log_severity_level = 3
-    path = Path(__file__).resolve().parents[1]/"assets"/"corners.onnx"
-    return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+from .local_models import infer
 
 
 def predicted(rgb):
-    model = session()
     # DocAligner uses BGR in [0,1] at 256 x 256.
     blob = cv.dnn.blobFromImage(rgb, 1/255., (256, 256), swapRB=True)
-    maps = model.run(None, {model.get_inputs()[0].name: blob})[0][0]
+    maps = infer("corners.onnx", 1, blob)[0]
     corners = []
     for heat in maps[:4]:
         peak = float(heat.max())
