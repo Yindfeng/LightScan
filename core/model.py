@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 if TYPE_CHECKING:
+    import numpy as np
     from .table_geometry import TableMesh
 
 PAPERS = {"A4": (210, 297), "A3": (297, 420), "A5": (148, 210), "Letter": (215.9, 279.4)}
@@ -64,6 +65,8 @@ class Geometry:
     outline: tuple[tuple[float, float], ...] | None = None
     grid: Quad | None = None
     mesh: TableMesh | None = None
+    surface: np.ndarray | None = field(default=None, compare=False, repr=False)
+    mesh_turns: int = 0
 
 
 def page_mm(page, aspect):

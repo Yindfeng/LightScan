@@ -15,7 +15,7 @@ def pack(dist):
     app = dist/"LightScan"
     if not (app/"LightScan.exe").is_file():
         raise FileNotFoundError("Missing PyInstaller output")
-    source = dist/"LightScan-1.3-source.zip"
+    source = dist/"LightScan-1.4-source.zip"
     with ZipFile(source, "w", ZIP_DEFLATED, compresslevel=6) as archive:
         files = [ROOT/name for name in FILES]
         for folder in FOLDERS:
@@ -26,7 +26,7 @@ def pack(dist):
         shutil.copy2(ROOT/name, app/name)
     shutil.copytree(ROOT/"licenses", app/"licenses", dirs_exist_ok=True)
     shutil.copy2(source, app/source.name)
-    portable = dist/"LightScan-1.3-Windows-x64.zip"
+    portable = dist/"LightScan-1.4-Windows-x64.zip"
     with ZipFile(portable, "w", ZIP_DEFLATED, compresslevel=6) as archive:
         for path in sorted(app.rglob("*")):
             if path.is_file():

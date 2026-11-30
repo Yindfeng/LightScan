@@ -8,7 +8,9 @@ import cv2 as cv
 import numpy as np
 
 from .model import Geometry
+from .surface import detect_surface, rectify
 from .corners import learned_boundary
+from .visible_edges import visible_edges
 from .sources import check_size
 from .table_geometry import flatten_table, measure_table
 
@@ -44,7 +46,7 @@ def refine_boundary(points, gray, distance):
     lines = []
     reliability = []
     fraction = np.linspace(.045, .955, 60)
-    radius = min(w, h)*.17
+    radius = min(w, h)*.045
     shifts = np.linspace(-radius, radius, 71)
     da, db = np.meshgrid(shifts, shifts)
     offset = da.ravel()[:, None]*(1-fraction)+db.ravel()[:, None]*fraction
@@ -374,7 +376,8 @@ def warp(rgb, quad, grid=None):
             check_size(int(width), int(height))
             return cv.warpPerspective(rgb, T@align@M, (int(width), int(height)), flags=cv.INTER_CUBIC,
                                       borderMode=cv.BORDER_CONSTANT, borderValue=(255, 255, 255))
-    return cv.warpPerspective(rgb, M, (ow, oh), flags=cv.INTER_CUBIC, borderMode=cv.BORDER_REPLICATE)
+    return cv.warpPerspective(rgb, M, (ow, oh), flags=cv.INTER_CUBIC,
+                              borderMode=cv.BORDER_CONSTANT, borderValue=(255, 255, 255))
 
 
 def orientation(rgb):
@@ -456,9 +459,40 @@ def analyze(rgb, page):
         base = Geometry(None, 1., False)
     else:
         base = detect(rgb)
-    straight = warp(rgb, base.corners)
+    if base.review and page.source.kind == "image" and page.corners is None:
+        visible = visible_edges(small(rgb, 650))
+        if visible is not None and visible[1] >= .88:
+            base = Geometry(visible[0], visible[1], False)
+    if base.review and page.source.kind == "image" and page.corners is None:
+        turns = orientation(rgb)
+        upright = np.ascontiguousarray(np.rot90(small(rgb, 880), turns))
+        surface = detect_surface(upright)
+        if surface is not None and turns:
+            # Return both grid indices and source coordinates to camera space.
+            surface = np.rot90(surface, -turns)
+            for _ in range(turns):
+                surface = np.stack((1-surface[:,:,1],surface[:,:,0]),axis=-1)
+        if surface is not None:
+            outline = np.concatenate((surface[0],surface[1:,-1],surface[-1,-2::-1],surface[-2:0:-1,0]))
+            lo,hi = outline.min(axis=0),outline.max(axis=0)
+            box = ((lo[0],lo[1]),(hi[0],lo[1]),(hi[0],hi[1]),(lo[0],hi[1]))
+            measured = warp(rgb,box)
+            mesh = measure_table(np.ascontiguousarray(np.rot90(measured, turns)))
+            if mesh is not None:
+                return Geometry(box,.82,False,turns=turns,mesh_turns=turns,
+                                outline=tuple(map(tuple,outline)),mesh=mesh)
+            q = surface[[0,0,-1,-1],[0,-1,-1,0]]
+            # Dense warps need a strong paper footprint when there are no
+            # independent printed rules to verify the inferred geometry.
+            if cv.contourArea(np.float32(outline)) >= .65:
+                base = Geometry(tuple(map(tuple,q)),.82,False,surface=surface)
+    if base.corners is not None and not valid_quad(base.corners):
+        # Extrapolated intersections can straighten the visible sheet, but
+        # the operator should check any content outside the camera frame.
+        base = replace(base, review=True)
+    straight = rectify(rgb,base.surface) if base.surface is not None else warp(rgb,base.corners)
     turns = orientation(straight)
-    if base.corners is not None and not base.review and page.corners is None:
+    if page.source.kind == "image" and page.corners is None:
         grid = table_frame(straight) if base.outline else None
         aligned = warp(rgb, base.corners, grid) if grid is not None else straight
         mesh = measure_table(aligned)
@@ -501,9 +535,11 @@ def _remove_tabletop(rgb, source, outline):
 def straighten(rgb, geom, rotation, *, edge_source=None):
     if geom.outline:
         rgb = _remove_tabletop(rgb, rgb if edge_source is None else edge_source, geom.outline)
-    out = warp(rgb, geom.corners, geom.grid)
+    out = rectify(rgb, geom.surface) if geom.surface is not None else warp(rgb, geom.corners, geom.grid)
+    if geom.mesh_turns:
+        out = np.ascontiguousarray(np.rot90(out, geom.mesh_turns))
     out = flatten_table(out, geom.mesh)
-    out = np.ascontiguousarray(np.rot90(out, geom.turns))
+    out = np.ascontiguousarray(np.rot90(out, geom.turns - geom.mesh_turns))
     if geom.angle:
         h, w = out.shape[:2]
         M = cv.getRotationMatrix2D((w/2, h/2), geom.angle, 1.)

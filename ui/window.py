@@ -28,7 +28,7 @@ from .page_list import PageList, PageDelegate
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("轻扫 LightScan 1.3")
+        self.setWindowTitle("轻扫 LightScan 1.4")
         self.setAcceptDrops(True)
         screen = QApplication.primaryScreen().availableGeometry()
         self.resize(min(1140, int(screen.width()*.96)), min(780, int(screen.height()*.93)))
@@ -473,7 +473,9 @@ class Window(QMainWindow):
             if p.native and QMessageBox.question(self, "裁剪原生 PDF", "手动裁剪将把此页转换为扫描图像。继续吗？") != QMessageBox.Yes:
                 return
             self.preview.edit = True
-            self.preview.quad = list(p.corners or data.geom.corners or ((0, 0), (1, 0), (1, 1), (0, 1)))
+            frame = ((0, 0), (1, 0), (1, 1), (0, 1))
+            initial = p.corners or data.geom.corners or frame
+            self.preview.quad = list(initial if valid_quad(initial) else frame)
             self.preview.fit()
             self.segments.hide()
             self.edit_btn.hide()

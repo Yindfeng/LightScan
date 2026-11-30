@@ -56,6 +56,9 @@ def fit_edge(lab, a, b):
     # A broad step rules out a dark line surrounded by white paper; both bright
     # and dark desktops are valid. The narrower step locates the actual edge.
     broad = np.linalg.norm(sample(7)-sample(-7), axis=2)
+    # A wide printed frame can support a narrow color transition on both
+    # sides of its stroke. Verify the paper colors beyond the stroke too.
+    broad = np.minimum(broad, np.linalg.norm(sample(14)-sample(-14), axis=2))
     sharp = np.linalg.norm(sample(2)-sample(-2), axis=2)
     narrow = np.linalg.norm(sample(1)-sample(-1), axis=2)
     quality = np.minimum(broad, sharp)*.55 + np.minimum(broad, narrow)*.45
@@ -76,11 +79,7 @@ def fit_edge(lab, a, b):
     return np.array([-vy, vx, vy*x-vx*y])
 
 
-def learned_boundary(rgb):
-    result = predicted(rgb)
-    if result is None:
-        return None
-    q, confidence = result
+def _refine_prediction(rgb, q, confidence):
     h, w = rgb.shape[:2]
     if not cv.isContourConvex(q) or not .12 < cv.contourArea(q, oriented=True) < .985:
         return None
@@ -101,3 +100,19 @@ def learned_boundary(rgb):
         return None
     return tuple(tuple(map(float, point)) for point in refined), confidence
 
+
+
+def learned_boundary(rgb):
+    # A rotated view can resolve a weak corner heatmap in the original view.
+    for turns in (0, 2, 1, 3):
+        result = predicted(np.rot90(rgb, turns))
+        if result is None:
+            continue
+        q, confidence = result
+        for _ in range(turns):
+            q = np.column_stack((1-q[:, 1], q[:, 0]))
+        q = np.roll(q, -int(np.argmin(q.sum(axis=1))), axis=0)
+        refined = _refine_prediction(rgb, q, confidence)
+        if refined is not None:
+            return refined
+    return None

@@ -1,4 +1,4 @@
-# 轻扫 LightScan 1.3
+# 轻扫 LightScan 1.4
 
 将照片拖进窗口，即可得到白底清晰的扫描页。软件在本机校正拍摄角度、均匀纸面亮度并增强墨迹，用同一种效果处理每张照片。
 
@@ -6,7 +6,7 @@
 
 ## 开始使用
 
-Windows 10/11 x64 用户可直接下载 [中文安装程序](https://github.com/Yindfeng/LightScan/releases/download/v1.3.0/LightScan-1.3-Windows-x64-Setup.exe)。双击安装到当前用户目录，完成后可从开始菜单打开轻扫。在 Windows 的“已安装的应用”中可卸载。
+Windows 10/11 x64 用户可直接下载 [中文安装程序](https://github.com/Yindfeng/LightScan/releases/download/v1.4.0/LightScan-1.4-Windows-x64-Setup.exe)。安装时可以勾选“创建桌面快捷方式”，也可以从开始菜单打开轻扫。在 Windows 的“已安装的应用”中可卸载。
 
 1. 完整解压 Windows x64 便携包，双击 `LightScan.exe`。程序和同目录的 `_internal` 需要放在一起。
 2. 拖入照片、PDF 或文件夹。左侧缩略图按顺序排列，中央默认显示扫描结果。文件夹递归读取，支持 JPG、JPEG、PNG、WEBP、BMP、TIFF 和 PDF，大批量材料可在后台处理。
@@ -63,6 +63,8 @@ py -3.12 -m venv .venv
 ## 许可与来源
 
 四角预测使用 DocAligner 的 LCNet100 热图模型，由 ONNX Runtime CPU 本地执行。随包权重 SHA-256 为 `f4117b786e3a18470f3865c93f3c2bd69d9b998edd60f385574a5c665e79594e`。[DocAligner 项目与 Apache 2.0 许可](https://github.com/DocsaidLab/DocAligner)
+
+纸面网格使用本机 UVDoc 推理。轻扫从 PaddlePaddle 发布的 ONNX 文件（SHA-256 为 54cab30dc2cf347b4f3d6971c833b1c3d84f5ef17280f1f6d15796bff20e63d6）保留至网格输出 p2o.pd_op.add.41.0，对照实际可见纸边后，在原始分辨率上重采样。修改版 assets/page-grid.onnx 的 SHA-256 为 a3b1cbf9ca5216c39cd53cb63af8fbe91414e74d0f0adb1a6f1ba38f56979ae6，许可见 assets/LICENSE-PaddleOCR.txt。[PaddlePaddle 模型](https://huggingface.co/PaddlePaddle/UVDoc_onnx) · [UVDoc 研究项目](https://github.com/tanguymagne/UVDoc)
 
 纸边出框时，轻扫根据可见的纸张轮廓和桌面边界补充判断。表格微弯校正通过 OpenCV 定位连续横竖线，用这些线估算坐标映射，再对原图像素重采样。[OpenCV 几何变换](https://docs.opencv.org/4.x/da/d54/group__imgproc__transform.html)
 

@@ -116,14 +116,25 @@ def _profile(rule, along):
     return np.interp(along, axis, rule.positions) - rule.target
 
 
-def _safe_family(rules, cross_length, along_length):
-    along = np.linspace(0, 1, 65)
-    anchors = np.array([0., *(r.target for r in rules), 1.])
-    shifts = np.stack([np.zeros_like(along), *(_profile(r, along) for r in rules), np.zeros_like(along)])
-    # Bound local stretch and shear everywhere, including the outer page margins.
-    return (np.max(abs(shifts)) < .032
-            and np.max(abs(np.diff(shifts, axis=0)/np.diff(anchors)[:, None])) < .12
-            and np.max(abs(np.diff(shifts, axis=1)))*64*cross_length/along_length < .13)
+def _consistent_rules(rules, cross_length, along_length):
+    """Longest sequence of mutually compatible rules, with positive local scale."""
+    axis = np.linspace(0, 1, 65)
+    profiles = [_profile(r, axis) for r in rules]
+    paths = []
+    for i, (rule, shift) in enumerate(zip(rules, profiles)):
+        peak = np.max(abs(shift))
+        if peak >= .032 or np.max(abs(np.diff(shift)))*64*cross_length/along_length > .15:
+            paths.append([])
+            continue
+        path = [i] if peak < .28*rule.target else []
+        for j in range(i):
+            gap = rule.target-rules[j].target
+            if paths[j] and len(paths[j])+1 > len(path) and np.max(abs(shift-profiles[j])) < .12*gap:
+                path = paths[j]+[i]
+        paths.append(path)
+    eligible = [path for path in paths if path and
+                np.max(abs(profiles[path[-1]])) < .28*(1-rules[path[-1]].target)]
+    return [rules[i] for i in max(eligible, key=len, default=[])]
 
 
 def measure_table(rgb):
@@ -142,12 +153,12 @@ def measure_table(rgb):
     rows = [r for r in rows if sum(_intersects(r, c) for c in cols) >= 2]
     cols = [c for c in cols if sum(_intersects(r, c) for r in rows) >= 3]
     rows = [r for r in rows if sum(_intersects(r, c) for c in cols) >= 2]
+    rows = _consistent_rules(rows,h,w)
+    cols = _consistent_rules(cols,w,h)
     if (len(rows) < 3 or len(cols) < 2 or rows[-1].target-rows[0].target < .28
             or cols[-1].target-cols[0].target < .28
             or max(max(np.ptp(r.positions) for r in rows)*gray.shape[0],
                    max(np.ptp(c.positions) for c in cols)*gray.shape[1]) < 2.0):
-        return None
-    if not _safe_family(rows, h, w) or not _safe_family(cols, w, h):
         return None
     return TableMesh(tuple(rows), tuple(cols))
 
