@@ -246,5 +246,5 @@ def process(rgb, page, geom):
         scan = straighten(enhance(rgb, geom.outline), geom, 0, edge_source=rgb)
     else:
         straight = straighten(rgb, geom, 0)
-        scan = straight if page.native else enhance(straight)
+        scan = straight if page.native or geom.preserve_tones else enhance(straight)
     return np.ascontiguousarray(np.rot90(scan, -page.rotation))

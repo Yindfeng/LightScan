@@ -29,7 +29,7 @@ from .page_list import PageList, PageDelegate
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("轻扫 LightScan 1.4.2")
+        self.setWindowTitle("轻扫 LightScan 1.4.3")
         self.setAcceptDrops(True)
         screen = QApplication.primaryScreen().availableGeometry()
         self.resize(min(1140, int(screen.width()*.96)), min(780, int(screen.height()*.93)))

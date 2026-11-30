@@ -75,6 +75,7 @@ class Geometry:
     surface: np.ndarray | None = field(default=None, compare=False, repr=False)
     mesh_turns: int = 0
     model_notice: str = ""
+    preserve_tones: bool = False
 
 
 def page_mm(page, aspect):

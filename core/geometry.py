@@ -465,15 +465,172 @@ def surface_plane(surface, outline):
     return tuple(tuple(map(float, point)) for point in quad)
 
 
-def analyze(rgb, page):
+def clean_page(rgb):
+    """Recognize a flat white raster page, including a page with an inset photograph."""
+    sample = small(rgb, 700)
+    h, w = sample.shape[:2]
+    if min(h, w) < 60:
+        return False
+    floor = sample.min(axis=2)
+    white = floor >= 249
+    if white.mean() < .53:
+        return False
+    # Blank margins surround the layout even when a capture has a thin viewer border.
+    # A white desk around a darker piece of paper only satisfies the margins test.
+    y, x = max(2, h//13), max(2, w//13)
+    margins = (white[:y], white[-y:], white[:, :x], white[:, -x:])
+    if min(edge.mean() for edge in margins) < .46 or white[y:-y, x:-x].mean() < .46:
+        return False
+    # Shaded paper has broad, almost white areas below the digital white point.
+    near_white = (floor >= 206) & (floor < 246) & (np.ptp(sample, axis=2) < 12)
+    return cv.erode(near_white.astype(np.uint8), np.ones((7, 7), np.uint8)).mean() < .013
+
+
+def clean_page_geometry(rgb):
+    gray = cv.cvtColor(small(rgb, 800), cv.COLOR_RGB2GRAY)
+    # Direction and baseline should come from the writing outside large illustrations.
+    density = cv.blur(np.float32(gray < 234), (9, 9))
+    blocks = cv.morphologyEx(np.uint8(density > .53), cv.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    for contour in cv.findContours(blocks, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)[0]:
+        if cv.contourArea(contour) > .009*gray.size:
+            cv.drawContours(gray, [cv.convexHull(contour)], 0, 255, cv.FILLED)
+    geom = Geometry(None, 1., False, preserve_tones=True)
+    if np.count_nonzero(gray < 180) < .001*gray.size:
+        return geom
     try:
-        return _analyze(rgb, page, True)
+        turns = orientation(cv.cvtColor(gray, cv.COLOR_GRAY2RGB))
+    except ModelUnavailable as exc:
+        return replace(geom, review=True, model_notice=f"请核对阅读方向（{exc}）。")
+    angle = text_skew(np.ascontiguousarray(np.rot90(gray, turns)))
+    return replace(geom, turns=turns, angle=angle or 0.)
+
+
+def inset_picture(view, kept):
+    """An inset print is darker on the inside and surrounded by paper carrying other marks."""
+    h, w = kept.shape
+    if kept.mean() > .82 or kept.mean() < .012:
+        return False
+    gray = cv.cvtColor(view, cv.COLOR_RGB2GRAY)
+    pad = max(5, round(min(w, h)*.023))
+    kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (2*pad+1, 2*pad+1))
+    inner = (kept != 0) & (cv.erode(kept, kernel) == 0)
+    outer = (kept == 0) & (cv.dilate(kept, kernel) != 0)
+    if min(inner.sum(), outer.sum()) < 60:
+        return False
+    paper = np.median(gray[outer])
+    if (paper < 85 or np.mean(gray[outer] >= paper-15) < .75
+            or np.mean(gray[inner] < paper-24) < .47
+            or np.percentile(gray[kept != 0], 80)-float(np.percentile(gray[kept != 0], 20)) < 32):
+        return False
+    # Require writing surrounded by similar paper well outside the picture.
+    surround = cv.medianBlur(gray, 9)
+    marks = np.uint8((cv.dilate(kept, kernel) == 0) & (abs(surround.astype(int)-paper) < 32)
+                     & (cv.subtract(surround, gray) > 24))
+    _, _, stats, _ = cv.connectedComponentsWithStats(marks)
+    letters = stats[1:]
+    return np.count_nonzero((letters[:, 4] >= 4) & (letters[:, 2] < .11*w)
+                            & (letters[:, 3] < .08*h)) >= 6
+
+
+def crop_cuts_ink(rgb, geom):
+    """Check the area an automatic crop or its paper mask would discard."""
+    if geom.corners is None:
+        return False
+    view = small(rgb, 800)
+    h, w = view.shape[:2]
+    if min(h, w) < 60:
+        return False
+    scale = np.float32([w-1, h-1])
+    kept = np.zeros((h, w), np.uint8)
+    cv.fillConvexPoly(kept, np.int32(np.rint(np.asarray(geom.corners)*scale)), 1)
+    if geom.outline:
+        silhouette = np.zeros_like(kept)
+        cv.fillPoly(silhouette, [np.int32(np.rint(np.asarray(geom.outline)*scale))], 1)
+        kept &= silhouette
+    if not kept.any():
+        return True
+    if kept.all():
+        return False
+    if inset_picture(view, kept):
+        return True
+    # Sample the nearby paper, away from the actual boundary. Compare its
+    # color at both the exterior mark and the midpoint back to the document.
+    inside = cv.erode(kept, np.ones((9, 9), np.uint8))
+    if not inside.any():
+        return True
+    distance, labels = cv.distanceTransformWithLabels(1-inside, cv.DIST_L2, 5,
+                                                       labelType=cv.DIST_LABEL_PIXEL)
+    area = (kept == 0) & (distance < .27*min(w, h))
+    if not area.any():
+        return False
+    lab = cv.cvtColor(view, cv.COLOR_RGB2LAB)
+    paper = cv.medianBlur(lab, 7)
+    disk = cv.getStructuringElement(cv.MORPH_ELLIPSE, (11, 11))
+    paper[:, :, 0] = cv.morphologyEx(paper[:, :, 0], cv.MORPH_CLOSE, disk)
+    dark = cv.subtract(paper[:, :, 0], lab[:, :, 0])
+    yy, xx = np.nonzero(area & (dark >= 20))
+    if len(xx) < 12:
+        return False
+    rows, cols = np.nonzero(inside)
+    nearest = np.zeros((labels.max()+1, 2), np.int32)
+    nearest[labels[rows, cols]] = np.column_stack((rows, cols))
+    ry, rx = nearest[labels[yy, xx]].T
+    local = paper[yy, xx].astype(np.int16)
+    ref = paper[ry, rx].astype(np.int16)
+    mid = paper[(yy+ry)//2, (xx+rx)//2].astype(np.int16)
+    continuous = ((local[:, 0] > 50) & (abs(local[:, 0]-ref[:, 0]) < 19)
+                  & (abs(mid[:, 0]-ref[:, 0]) < 19)
+                  & (np.max(abs(local[:, 1:]-ref[:, 1:]), axis=1) < 9)
+                  & (np.max(abs(mid[:, 1:]-ref[:, 1:]), axis=1) < 9))
+    marks = np.zeros_like(kept)
+    marks[yy[continuous], xx[continuous]] = 1
+    _, ids, stats, _ = cv.connectedComponentsWithStats(marks)
+    widths, heights, sizes = stats[:, 2], stats[:, 3], stats[:, 4]
+    cap = min(w, h)
+    plausible = ((widths >= 2) & (heights >= 2) & (sizes >= 5)
+                 & (widths < .23*cap) & (heights < .23*cap)
+                 & (sizes > .10*widths*heights))
+    plausible[0] = False
+    # Look for a group of strokes (text in either orientation) or a single
+    # sizeable, high-contrast mark such as a signature. Dust is insufficient.
+    if np.any(plausible & (sizes > max(35, .00024*cap*cap))
+              & (np.minimum(widths, heights) > .012*cap)):
+        return True
+    if np.count_nonzero(plausible) < 3:
+        return False
+    usable = np.uint8(plausible[ids])
+    pad = max(3, round(.021*cap))
+    groups = cv.dilate(usable, np.ones((pad, pad), np.uint8))
+    _, clusters = cv.connectedComponents(groups)
+    centers = np.flatnonzero(plausible)
+    owners = np.zeros(len(stats), np.int32)
+    owners[ids[usable != 0]] = clusters[usable != 0]
+    return np.bincount(owners[centers]).max() >= 3
+
+
+def analyze(rgb, page):
+    if page.corners is None and not page.native and clean_page(rgb):
+        # Digital page captures already have their page coordinates and tonal range.
+        # A neural locator can confidently lock onto an inset photo on these pages.
+        return clean_page_geometry(rgb)
+    try:
+        geom = _analyze(rgb, page, True)
+        if page.corners is None and page.source.kind == "image" and crop_cuts_ink(rgb, geom):
+            geom = _analyze(rgb, page, True, repair=True)
+        else:
+            return geom
     except ModelUnavailable as exc:
         geom = _analyze(rgb, page, False)
-        return replace(geom, review=True, model_notice=f"已使用兼容算法，请核对方向和纸边（{exc}）。")
+        geom = replace(geom, review=True, model_notice=f"已使用兼容算法，请核对方向和纸边（{exc}）。")
+    if page.corners is None and page.source.kind == "image" and crop_cuts_ink(rgb, geom):
+        upright = np.ascontiguousarray(np.rot90(rgb, geom.turns))
+        mesh = measure_table(upright)
+        return Geometry(None, geom.confidence, True, turns=geom.turns, mesh_turns=geom.turns,
+                        mesh=mesh, angle=0 if mesh else skew(upright), model_notice=geom.model_notice)
+    return geom
 
 
-def _analyze(rgb, page, use_models):
+def _analyze(rgb, page, use_models, *, repair=False):
     if page.native:
         return Geometry(None, 1., False)
     if page.corners is not None:
@@ -481,16 +638,18 @@ def _analyze(rgb, page, use_models):
     elif page.source.kind == "scan":
         # A PDF scan already has a page boundary. Avoid cutting off margins.
         base = Geometry(None, 1., False)
+    elif repair:
+        base = Geometry(None, 0., True)
     else:
         base = detect(rgb, use_models)
-    if base.review and page.source.kind == "image" and page.corners is None:
+    if not repair and base.review and page.source.kind == "image" and page.corners is None:
         visible = visible_edges(small(rgb, 650))
         if visible is not None and visible[1] >= .88:
             base = Geometry(visible[0], visible[1], False)
     if use_models and base.review and page.source.kind == "image" and page.corners is None:
         turns = orientation(rgb)
         upright = np.ascontiguousarray(np.rot90(small(rgb, 880), turns))
-        surface = detect_surface(upright)
+        surface = detect_surface(upright, suppress_print=True) if repair else detect_surface(upright)
         if surface is not None and turns:
             # Return both grid indices and source coordinates to camera space.
             surface = np.rot90(surface, -turns)

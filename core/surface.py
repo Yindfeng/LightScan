@@ -85,7 +85,7 @@ def _boundary(strip, along, predicted, direction):
     return None,False
 
 
-def detect_surface(rgb):
+def detect_surface(rgb, *, suppress_print=False):
     h,w = rgb.shape[:2]
     if min(w,h)<96 or max(w,h)>5*min(w,h):
         return None
@@ -94,6 +94,12 @@ def detect_surface(rgb):
     if not np.isfinite(g).all():
         return None
     lab = cv.GaussianBlur(cv.cvtColor(rgb,cv.COLOR_RGB2LAB),(3,3),.7)
+    # Remove narrow ink strokes from the boundary evidence. Otherwise a row
+    # of characters above a ruled table can look like a continuous paper edge.
+    if suppress_print:
+        lab = cv.medianBlur(lab, 7)
+        lab[:, :, 0] = cv.morphologyEx(lab[:, :, 0], cv.MORPH_CLOSE,
+                                       cv.getStructuringElement(cv.MORPH_ELLIPSE, (9, 9)))
     u,v = np.linspace(0,1,g.shape[1])[None,:], np.linspace(0,1,g.shape[0])[:,None]
     edges = []
     for strip,side,axis,d in ((lab,g[:,0],0,1),(lab,g[:,-1],0,-1),
@@ -102,7 +108,9 @@ def detect_surface(rgb):
         if line is None:
             return None
         edges.append((line,confirmed))
-    if not any(e[1] for e in edges[:2]) or not any(e[1] for e in edges[2:]):
+    if not any(confirmed for _, confirmed in edges):
+        return None
+    if not suppress_print and (not any(e[1] for e in edges[:2]) or not any(e[1] for e in edges[2:])):
         return None
     # Re-evaluate the curved edges at the final coordinates of the other pair
     # (especially important when an unobserved side extends to the frame).
