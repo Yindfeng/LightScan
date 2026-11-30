@@ -83,7 +83,15 @@ def _boundary(strip, along, predicted, direction):
         transition = (step>5) & (difference>6) & (smooth < np.maximum(5.,.27*difference))
         shift = (transition*np.arange(pos.shape[1])).max(axis=1)
         shift = cv.medianBlur(shift.astype(np.float32)[None,:],5)[0]
-        return np.clip((curve+direction*(shift+1.5))/(depth-1),0,1), True
+        # A second stacked sheet has an edge along most of the side. Reject
+        # localized jumps into an annotation or a group of pen strokes.
+        typical = np.median(shift)
+        coherent = (shift > 2) & (np.abs(shift - typical) <= max(3., .006 * depth))
+        if coherent.mean() >= .65 and np.ptp(along[coherent]) > .55:
+            shift = np.interp(along, along[coherent], shift[coherent])
+        else:
+            shift = np.minimum(shift, max(2., .003*depth))
+        return np.clip((curve+direction*(shift+1.0))/(depth-1),0,1), True
     border = 0. if direction==1 else 1.
     if np.max(np.abs(predicted-border)) < .18:
         return np.full_like(predicted,border),False

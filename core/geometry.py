@@ -449,6 +449,18 @@ def skew(rgb):
     return 0.
 
 
+def surface_plane(surface, outline):
+    """Fit one perspective transform and enclose the entire visible paper contour."""
+    corners = np.float32(surface[[0, 0, -1, -1], [0, -1, -1, 0]])
+    unit = np.float32([[0, 0], [1, 0], [1, 1], [0, 1]])
+    to_plane = cv.getPerspectiveTransform(corners, unit)
+    border = cv.perspectiveTransform(np.float32(outline)[None], to_plane)[0]
+    low, high = border.min(axis=0), border.max(axis=0)
+    outer = low + unit * (high - low)
+    quad = cv.perspectiveTransform(outer[None], cv.getPerspectiveTransform(unit, corners))[0]
+    return tuple(tuple(map(float, point)) for point in quad)
+
+
 def analyze(rgb, page):
     if page.native:
         return Geometry(None, 1., False)
@@ -481,11 +493,11 @@ def analyze(rgb, page):
             if mesh is not None:
                 return Geometry(box,.82,False,turns=turns,mesh_turns=turns,
                                 outline=tuple(map(tuple,outline)),mesh=mesh)
-            q = surface[[0,0,-1,-1],[0,-1,-1,0]]
-            # Dense warps need a strong paper footprint when there are no
-            # independent printed rules to verify the inferred geometry.
+            # A surface prediction identifies the paper, but does not establish
+            # that the printed content is curved. A homography preserves lines.
             if cv.contourArea(np.float32(outline)) >= .65:
-                base = Geometry(tuple(map(tuple,q)),.82,False,surface=surface)
+                base = Geometry(surface_plane(surface, outline), .82, False,
+                                outline=tuple(map(tuple, outline)))
     if base.corners is not None and not valid_quad(base.corners):
         # Extrapolated intersections can straighten the visible sheet, but
         # the operator should check any content outside the camera frame.

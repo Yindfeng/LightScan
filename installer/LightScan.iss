@@ -8,7 +8,7 @@
 [Setup]
 AppId={{7120217D-E838-4E36-AB1F-C5C2555392D0}
 AppName=轻扫 LightScan
-AppVersion=1.4.0
+AppVersion=1.4.1
 AppPublisher=LightScan
 AppPublisherURL=https://github.com/Yindfeng/LightScan
 DefaultDirName={localappdata}\Programs\LightScan
@@ -22,12 +22,12 @@ WizardStyle=modern
 SetupIconFile=..\assets\LightScan.ico
 UninstallDisplayIcon={app}\LightScan.exe
 OutputDir={#ReleaseDir}
-OutputBaseFilename=LightScan-1.4-Windows-x64-Setup
+OutputBaseFilename=LightScan-1.4.1-Windows-x64-Setup
 Compression=lzma2/fast
 SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=1.4.0.0
+VersionInfoVersion=1.4.1.0
 
 [Languages]
 Name: "zhcn"; MessagesFile: "ChineseSimplified.isl"
