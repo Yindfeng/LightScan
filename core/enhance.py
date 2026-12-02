@@ -40,10 +40,17 @@ def colored_panels(ratios):
         relative = np.uint8(np.clip(128 * ratios[:, :, channel], 0, 255))
         edges |= cv.Canny(cv.medianBlur(relative, 5), 10, 22)
     edges = cv.morphologyEx(edges, cv.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    # A broad printed header can have a rounded corner or a small break where
+    # its edge meets the photographed page. Close that break at document scale,
+    # but only admit large panels from this second pass, never merged letters.
+    gap = max(3, round(min(h, w)*.024) | 1)
+    broad_edges = cv.morphologyEx(edges, cv.MORPH_CLOSE, np.ones((gap, gap), np.uint8))
+    contours = [(c, .0012) for c in cv.findContours(edges, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)[0]]
+    contours.extend((c, .012) for c in cv.findContours(broad_edges, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)[0])
     mask = np.zeros_like(edges)
-    for contour in cv.findContours(edges, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)[0]:
+    for contour, minimum_area in contours:
         area = cv.contourArea(contour)
-        if not .0012*h*w < area < .45*h*w:
+        if not minimum_area*h*w < area < .45*h*w:
             continue
         frame = cv.approxPolyDP(contour, .025*cv.arcLength(contour, True), True)
         if len(frame) == 4 and cv.isContourConvex(frame):
@@ -63,7 +70,7 @@ def colored_panels(ratios):
     return cv.dilate(mask, np.ones((5, 5), np.uint8)) != 0
 
 
-def paper_color(sample, gray, paper, outline):
+def paper_color(sample, gray, paper, outline, paper_mask=None):
     """Estimate local illuminant chromaticity from exposed, near-neutral paper."""
     h, w = gray.shape
     ratios = sample.astype(np.float32) / np.maximum(gray, 1)[:, :, None]
@@ -71,6 +78,8 @@ def paper_color(sample, gray, paper, outline):
               & (ratios.min(axis=2) > .67) & (ratios.max(axis=2) < 1.42))
     panels = colored_panels(ratios)
     usable &= ~panels
+    if paper_mask is not None:
+        usable &= cv.erode(paper_mask.astype(np.uint8), np.ones((7, 7), np.uint8)) != 0
     if outline is not None:
         interior = np.zeros((h, w), np.uint8)
         cv.fillPoly(interior, [np.int32(np.rint(np.asarray(outline) * [w-1, h-1]))], 1)
@@ -122,10 +131,17 @@ def balance(rgb, colors):
     return np.uint8(np.rint(np.clip(rgb / np.maximum(gain, .6), 0, 255)))
 
 
-def paper_fields(rgb, outline=None):
+def paper_fields(rgb, outline=None, paper_mask=None):
     """Estimate paper brightness and continuous-tone regions at document scale."""
     sample = small(rgb, 900)
     gray = cv.cvtColor(sample, cv.COLOR_RGB2GRAY)
+    if paper_mask is not None:
+        paper_mask = cv.resize(paper_mask.astype(np.uint8), gray.shape[::-1], interpolation=cv.INTER_NEAREST) != 0
+        outside = np.uint8(~paper_mask) * 255
+        if outside.any() and paper_mask.any():
+            # Estimate lighting before synthetic white padding can influence a
+            # closing/blur at curved paper edges. Pixels in the result stay intact.
+            gray = cv.inpaint(gray, outside, 3, cv.INPAINT_TELEA)
     # Close over letters and rules but retain gradual changes in the underlying sheet.
     radius = max(4, round(min(gray.shape)*.018))
     kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (2*radius+1, 2*radius+1))
@@ -138,7 +154,7 @@ def paper_fields(rgb, outline=None):
     density = cv.blur(quiet, size)
     bias = cv.blur(quiet * delta, size) / np.maximum(density, .25)
     paper = np.uint8(np.rint(paper - np.clip(bias - 1.5, 0, .065 * paper)))
-    colors, panels = paper_color(sample, gray, paper, outline)
+    colors, panels = paper_color(sample, gray, paper, outline, paper_mask)
     neutralized = balance(sample, colors)
     ab = cv.cvtColor(neutralized, cv.COLOR_RGB2LAB)[:, :, 1:].astype(np.float32) - 128
     chroma = np.linalg.norm(ab, axis=2)
@@ -153,7 +169,13 @@ def paper_fields(rgb, outline=None):
     density = cv.blur(np.uint8(filled)*255, (9, 9))
     regions = cv.morphologyEx(np.uint8(density > 166)*255, cv.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     photo = np.zeros_like(gray)
-    for contour in cv.findContours(regions, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)[0]:
+    photo_candidates = list(cv.findContours(regions, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)[0])
+    # An identified printed panel also needs the surrounding paper's brightness.
+    # Otherwise its own blue/orange plateau becomes the white point and clips
+    # the lighter channels even after it is excluded from white-balance fitting.
+    # Keep it separate from dark tabletop regions connected at the sheet edge.
+    photo_candidates.extend(cv.findContours(np.uint8(panels)*255, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)[0])
+    for contour in photo_candidates:
         area = cv.contourArea(contour)
         if area < gray.size*.0013:
             continue
@@ -179,8 +201,8 @@ def paper_fields(rgb, outline=None):
     return np.dstack((paper, photo, colors))
 
 
-def enhance(rgb, outline=None):
-    fields = paper_fields(rgb, outline)
+def enhance(rgb, outline=None, paper_mask=None):
+    fields = paper_fields(rgb, outline, paper_mask)
     h, w = rgb.shape[:2]
     sy, sx = fields.shape[0]/h, fields.shape[1]/w
     output = np.empty_like(rgb)
@@ -212,6 +234,14 @@ def enhance(rgb, outline=None):
         ab = cv.cvtColor(balanced, cv.COLOR_RGB2LAB)[:, :, 1:].astype(np.float32)-128
         chroma = np.linalg.norm(ab, axis=2)
         color = np.clip((chroma-6)/12, 0, 1)
+        # Faint dyes have low chroma but a consistent hue across the stroke.
+        # Use that local agreement to avoid mixing their centers into the gray
+        # ink curve. Random chroma noise has little signed support; the original
+        # per-pixel RGB is still used, so no neighboring color is painted in.
+        nearby = cv.blur(ab, (5, 5))
+        coherent = np.linalg.norm(nearby, axis=2)
+        agreement = np.sum(ab*nearby, axis=2)/np.maximum(chroma*coherent, 1)
+        color = np.maximum(color, np.clip((coherent-3)/5, 0, 1)*np.clip((agreement-.75)/.25, 0, 1))
         peak = np.maximum(balanced.max(axis=2), 1)
         saturation = (peak-balanced.min(axis=2))/peak.astype(np.float32)
         correction = np.clip((.84-saturation)/.27, 0, 1)
@@ -241,9 +271,17 @@ def enhance(rgb, outline=None):
 
 def process(rgb, page, geom):
     if geom.outline and not page.native:
-        # Measure illumination on the photographed paper. Adding white around
-        # a curved edge beforehand would leave a gray halo in the scan.
-        scan = straighten(enhance(rgb, geom.outline), geom, 0, edge_source=rgb)
+        # Outline pages keep both the illumination field and paper measurements
+        # in camera coordinates. Whiten the photographed sheet before adding
+        # white tabletop or geometric padding, and locate its edge on the source.
+        corrected = rgb
+        if geom.lighting is not None and not geom.preserve_tones:
+            from .restoration import apply_lighting
+            corrected = apply_lighting(rgb, geom.lighting)
+        scan = straighten(enhance(corrected, geom.outline), geom, 0, edge_source=rgb)
+    elif geom.lighting is not None and not page.native and not geom.preserve_tones:
+        from .restoration import apply_lighting
+        scan = enhance(apply_lighting(straighten(rgb, geom, 0), geom.lighting))
     else:
         straight = straighten(rgb, geom, 0)
         scan = straight if page.native or geom.preserve_tones else enhance(straight)

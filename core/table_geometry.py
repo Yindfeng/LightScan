@@ -173,6 +173,41 @@ def _offsets(rules, along, across):
     return profiles[lo]*(1-alpha)+profiles[hi]*alpha
 
 
+def _point_offsets(rules, along, across):
+    """Evaluate the existing piecewise-linear rule field at arbitrary points."""
+    anchors = np.array([0., *(r.target for r in rules), 1.])
+    hi = np.searchsorted(anchors, across, side="right").clip(1, len(anchors)-1)
+    lo = hi-1
+    alpha = (across-anchors[lo])/(anchors[hi]-anchors[lo])
+    result = np.zeros_like(along, dtype=np.float32)
+    # Evaluate only the two neighboring rules at each point, without allocating
+    # a page-sized field for every rule in a large table.
+    for index, rule in enumerate(rules, 1):
+        lower, upper = lo == index, hi == index
+        selected = lower | upper
+        if selected.any():
+            weight = np.where(lower[selected], 1-alpha[selected], alpha[selected])
+            result[selected] += _profile(rule, along[selected])*weight
+    return result
+
+
+def table_coordinates(x, y, mesh, width, height, *, rectangular=False):
+    """Compose table flattening with a later source sample; no pixels are read."""
+    if mesh is None:
+        return x, y
+    if rectangular:
+        # With no fine rotation the query points form a Cartesian product; use
+        # the original separable estimator instead of fitting every point again.
+        u, v = x[0]/(width-1), y[:, 0]/(height-1)
+        dx = _offsets(mesh.columns, v, u).T*(width-1)
+        dy = _offsets(mesh.rows, u, v)*(height-1)
+        return x+dx, y+dy
+    u, v = x/(width-1), y/(height-1)
+    dx = _point_offsets(mesh.columns, v, u)*(width-1)
+    dy = _point_offsets(mesh.rows, u, v)*(height-1)
+    return x+dx, y+dy
+
+
 def flatten_table(rgb, mesh):
     if mesh is None:
         return rgb

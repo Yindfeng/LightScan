@@ -10,7 +10,7 @@ from PIL import Image
 
 from .errors import DocumentError
 from .enhance import process
-from .geometry import analyze
+from .scanning import analyze
 from .model import placement
 from .sources import PDF_LOCK, read_rgb, verify
 
@@ -107,7 +107,13 @@ def raster_page(im, page, path, kind, dpi, quality):
         canvas = Image.new("RGB", (width, height), "white")
         fitted = im.resize((pixels(iw), pixels(ih)), Image.Resampling.LANCZOS)
         canvas.paste(fitted, ((width-fitted.width)//2, (height-fitted.height)//2))
-        canvas.save(path, "PNG" if kind == KINDS[3] else "JPEG", dpi=(dpi, dpi), quality=quality)
+        if kind == KINDS[3]:
+            canvas.save(path, "PNG", dpi=(dpi, dpi))
+        else:
+            # Match the PDF encoder: high-quality colored writing should not
+            # lose chroma detail to JPEG's default 4:2:0 subsampling.
+            canvas.save(path, "JPEG", dpi=(dpi, dpi), quality=quality,
+                        subsampling=0 if quality >= 90 else 2, optimize=True)
 
 
 def merge(files, path, checkpoint):

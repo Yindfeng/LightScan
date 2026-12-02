@@ -15,6 +15,7 @@ from core.geometry import analyze, detect, straighten, valid_quad
 from core.jobs import Control, import_job
 from core.model import Geometry, Page, Settings, placement
 from core.sources import inspect, read_rgb
+from core.scanning import analyze as analyze_scan
 
 
 class PipelineTests(unittest.TestCase):
@@ -101,7 +102,7 @@ class PipelineTests(unittest.TestCase):
             pic = doc.extract_image(doc[0].get_images()[0][0])["image"]
             import io
             embedded = np.asarray(Image.open(io.BytesIO(pic)).convert("RGB"))
-            g = analyze(read_rgb(self.page.source, 1500), self.page)
+            g = analyze_scan(read_rgb(self.page.source, 1500), self.page)
             expected = process(read_rgb(self.page.source), self.page, g)
             self.assertEqual(embedded.shape, expected.shape)
             self.assertLess(np.mean(np.abs(embedded.astype(float)-expected)), 3.5)

@@ -1,0 +1,98 @@
+{
+  "chosen_model": "docres-fp16-storage.onnx",
+  "model_bytes": 31881407,
+  "sha256": "5a242a9a931e911837dd422fa0be7fc7025a540dab43a1f63708c99401b22315",
+  "parameter_count": 15203680,
+  "original_checkpoint_bytes": 183260711,
+  "fp32_onnx_bytes": 62231509,
+  "int8_onnx_bytes": 17115809,
+  "compression": "FP16 stored Conv initializers with Cast to FP32; floating-point compute and I/O remain FP32. Intended to reduce distribution size, not inference memory.",
+  "fp16_vs_fp32": {
+    "samples": 7,
+    "max_mae_255": 0.0246563491190462,
+    "max_absolute_255": 0.3999285399913788,
+    "minimum_psnr_db": 79.26255907238028,
+    "all_channel_errors_below_1": true
+  },
+  "onnx_vs_torch": {
+    "shape": [
+      1,
+      3,
+      64,
+      80
+    ],
+    "mean_abs": 1.4754866128896538e-07,
+    "max_abs": 1.1175870895385742e-06,
+    "allclose_2e-4": true
+  },
+  "input_contract": {
+    "name": "image_prompt",
+    "shape": "1x6xHxW, H and W multiples of 8",
+    "dtype": "float32",
+    "range": "0..1",
+    "channels": "BGR original followed by BGR task prompt",
+    "output": "restored 1x3xHxW BGR, clip to 0..1"
+  },
+  "limitations": [
+    "Compression validated on 2 upstream examples and 3 local samples; no large independent benchmark or OCR accuracy claim.",
+    "Use model estimate only for low frequency illumination gain; full-resolution pixels remain the source of text and seals.",
+    "Do not ship PyTorch, ONNX conversion tooling, training checkpoint, or MBD.",
+    "CPU timing is a short local measurement, not a device-independent throughput guarantee."
+  ],
+  "two_thread_cpu_timing": [
+    {
+      "side": 256,
+      "threads": 2,
+      "repeat": 0,
+      "seconds": 4.04045309999492,
+      "peak_rss_mib": 505.86,
+      "shape": [
+        1,
+        6,
+        256,
+        192
+      ]
+    },
+    {
+      "side": 256,
+      "threads": 2,
+      "repeat": 1,
+      "seconds": 5.60560959999566,
+      "peak_rss_mib": 803.64,
+      "shape": [
+        1,
+        6,
+        256,
+        192
+      ]
+    },
+    {
+      "side": 384,
+      "threads": 2,
+      "repeat": 0,
+      "seconds": 11.89678539999295,
+      "peak_rss_mib": 993.88,
+      "shape": [
+        1,
+        6,
+        384,
+        288
+      ]
+    },
+    {
+      "side": 384,
+      "threads": 2,
+      "repeat": 1,
+      "seconds": 12.0792947000009,
+      "peak_rss_mib": 1659.6,
+      "shape": [
+        1,
+        6,
+        384,
+        288
+      ]
+    }
+  ],
+  "suggested_default_long_edge": 256,
+  "suggestion_note": "Cache one 256px model estimate per page; 384px is optional pending integrated quality comparison. Timing taken while other development processes may be active."
+}

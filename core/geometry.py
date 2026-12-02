@@ -1,19 +1,19 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 import threading
 
 import cv2 as cv
 import numpy as np
 
 from .model import Geometry
-from .local_models import ModelUnavailable
-from .surface import detect_surface, rectify
+from .local_models import ModelUnavailable, model_bytes
+from .surface import (content_supports_dewarp, curved_content, detect_surface,
+                      rectify, valid_surface)
 from .corners import learned_boundary
 from .visible_edges import visible_edges
 from .sources import check_size
-from .table_geometry import flatten_table, measure_table
+from .table_geometry import flatten_table, measure_table, table_coordinates
 
 _net = None
 _net_lock = threading.Lock()
@@ -338,10 +338,9 @@ def table_frame(rgb):
     return None
 
 
-def warp(rgb, quad, grid=None):
-    if quad is None:
-        return rgb
-    h, w = rgb.shape[:2]
+def _perspective_map(shape, quad, grid=None):
+    """Return the established crop transform and size without sampling pixels."""
+    h, w = shape[:2]
     p = (np.asarray(quad)*[w-1, h-1]).astype(np.float32)
     sides = np.linalg.norm(np.roll(p, -1, axis=0)-p, axis=1)
     a, b = (sides[0]+sides[2])/2, (sides[1]+sides[3])/2
@@ -375,9 +374,15 @@ def warp(rgb, quad, grid=None):
         if width <= 1.15*ow and height <= 1.15*oh:
             T = np.array([[1, 0, -left], [0, 1, -top], [0, 0, 1]], np.float64)
             check_size(int(width), int(height))
-            return cv.warpPerspective(rgb, T@align@M, (int(width), int(height)), flags=cv.INTER_CUBIC,
-                                      borderMode=cv.BORDER_CONSTANT, borderValue=(255, 255, 255))
-    return cv.warpPerspective(rgb, M, (ow, oh), flags=cv.INTER_CUBIC,
+            return T@align@M, (int(width), int(height))
+    return M, (ow, oh)
+
+
+def warp(rgb, quad, grid=None):
+    if quad is None:
+        return rgb
+    matrix, size = _perspective_map(rgb.shape, quad, grid)
+    return cv.warpPerspective(rgb, matrix, size, flags=cv.INTER_CUBIC,
                               borderMode=cv.BORDER_CONSTANT, borderValue=(255, 255, 255))
 
 
@@ -393,8 +398,7 @@ def orientation(rgb):
     try:
         with _net_lock:
             if _net is None:
-                model = Path(__file__).resolve().parents[1]/"assets"/"orientation.onnx"
-                _net = cv.dnn.readNetFromONNX(np.frombuffer(model.read_bytes(), np.uint8))
+                _net = cv.dnn.readNetFromONNX(np.frombuffer(model_bytes("orientation.onnx"), np.uint8))
             _net.setInput(inp.transpose(2, 0, 1)[None].copy())
             probs = _net.forward().ravel()
     except (OSError, cv.error) as exc:
@@ -608,6 +612,22 @@ def crop_cuts_ink(rgb, geom):
     return np.bincount(owners[centers]).max() >= 3
 
 
+def _retain_safe_plane(rgb, geom):
+    """Discard an unsafe silhouette without discarding a safe planar crop.
+
+    A rejected surface model may still supply an outline. It must not mask a
+    margin note that the perspective quadrilateral already includes. Keep the
+    original ink check on both candidates, and never change a validated surface
+    or a table mapping that was measured using the silhouette.
+    """
+    if (geom.corners is not None and geom.outline and geom.surface is None
+            and geom.grid is None and geom.mesh is None and crop_cuts_ink(rgb, geom)):
+        plane = replace(geom, outline=None)
+        if not crop_cuts_ink(rgb, plane):
+            return plane
+    return geom
+
+
 def analyze(rgb, page):
     if page.corners is None and not page.native and clean_page(rgb):
         # Digital page captures already have their page coordinates and tonal range.
@@ -615,6 +635,9 @@ def analyze(rgb, page):
         return clean_page_geometry(rgb)
     try:
         geom = _analyze(rgb, page, True)
+        guarded = page.corners is None and page.source.kind == "image"
+        if guarded:
+            geom = _retain_safe_plane(rgb, geom)
         if page.corners is None and page.source.kind == "image" and crop_cuts_ink(rgb, geom):
             geom = _analyze(rgb, page, True, repair=True)
         else:
@@ -622,12 +645,40 @@ def analyze(rgb, page):
     except ModelUnavailable as exc:
         geom = _analyze(rgb, page, False)
         geom = replace(geom, review=True, model_notice=f"已使用兼容算法，请核对方向和纸边（{exc}）。")
+    if page.corners is None and page.source.kind == "image":
+        geom = _retain_safe_plane(rgb, geom)
     if page.corners is None and page.source.kind == "image" and crop_cuts_ink(rgb, geom):
         upright = np.ascontiguousarray(np.rot90(rgb, geom.turns))
         mesh = measure_table(upright)
         return Geometry(None, geom.confidence, True, turns=geom.turns, mesh_turns=geom.turns,
                         mesh=mesh, angle=0 if mesh else skew(upright), model_notice=geom.model_notice)
     return geom
+
+
+def _camera_surface(surface, turns):
+    if surface is not None and turns:
+        # Return both grid indices and source coordinates to camera space.
+        surface = np.rot90(surface, -turns)
+        for _ in range(turns):
+            surface = np.stack((1-surface[:, :, 1], surface[:, :, 0]), axis=-1)
+    return surface
+
+
+def _validated_surface(rgb, surface, turns, *, plane=None, preserve_frame=False):
+    if not valid_surface(surface):
+        return None
+    outline = np.concatenate((surface[0], surface[1:, -1],
+                              surface[-1, -2::-1], surface[-2:0:-1, 0]))
+    quad = None if preserve_frame else surface_plane(surface, outline)
+    sample = small(rgb, 1100)
+    before = warp(sample, quad) if plane is None else plane
+    after = rectify(sample, surface)
+    upright = np.ascontiguousarray(np.rot90(after, turns))
+    if not content_supports_dewarp(np.ascontiguousarray(np.rot90(before, turns)), upright):
+        return None
+    return Geometry(quad, .82, bool(quad is not None and not valid_quad(quad)), turns=turns, surface=surface,
+                    outline=None if preserve_frame else tuple(map(tuple, outline)),
+                    angle=skew(upright))
 
 
 def _analyze(rgb, page, use_models, *, repair=False):
@@ -646,15 +697,13 @@ def _analyze(rgb, page, use_models, *, repair=False):
         visible = visible_edges(small(rgb, 650))
         if visible is not None and visible[1] >= .88:
             base = Geometry(visible[0], visible[1], False)
+    surface_tried = False
     if use_models and base.review and page.source.kind == "image" and page.corners is None:
+        surface_tried = True
         turns = orientation(rgb)
         upright = np.ascontiguousarray(np.rot90(small(rgb, 880), turns))
         surface = detect_surface(upright, suppress_print=True) if repair else detect_surface(upright)
-        if surface is not None and turns:
-            # Return both grid indices and source coordinates to camera space.
-            surface = np.rot90(surface, -turns)
-            for _ in range(turns):
-                surface = np.stack((1-surface[:,:,1],surface[:,:,0]),axis=-1)
+        surface = _camera_surface(surface, turns)
         if surface is not None:
             outline = np.concatenate((surface[0],surface[1:,-1],surface[-1,-2::-1],surface[-2:0:-1,0]))
             lo,hi = outline.min(axis=0),outline.max(axis=0)
@@ -664,6 +713,9 @@ def _analyze(rgb, page, use_models, *, repair=False):
             if mesh is not None:
                 return Geometry(box,.82,False,turns=turns,mesh_turns=turns,
                                 outline=tuple(map(tuple,outline)),mesh=mesh)
+            candidate = _validated_surface(rgb, surface, turns)
+            if candidate is not None:
+                return candidate
             # A surface prediction identifies the paper, but does not establish
             # that the printed content is curved. A homography preserves lines.
             if cv.contourArea(np.float32(outline)) >= .65:
@@ -681,6 +733,23 @@ def _analyze(rgb, page, use_models, *, repair=False):
         mesh = measure_table(aligned)
         if grid is not None or mesh is not None:
             return replace(base, turns=turns, grid=grid, mesh=mesh)
+    if (use_models and not surface_tried and page.corners is None
+            and page.source.kind in ("image", "scan")
+            and curved_content(np.ascontiguousarray(np.rot90(straight, turns)))):
+        upright = np.ascontiguousarray(np.rot90(small(rgb, 880), turns))
+        preserve_frame = page.source.kind == "scan"
+        surface = detect_surface(upright, preserve_frame=True) if preserve_frame else detect_surface(upright)
+        surface = _camera_surface(surface, turns)
+        if surface is not None:
+            candidate = _validated_surface(rgb, surface, turns, plane=straight,
+                                           preserve_frame=preserve_frame)
+            if candidate is not None:
+                # A reliable existing crop must not be substantially narrowed by
+                # a second model. The outer analyze() also checks discarded ink.
+                old_area = cv.contourArea(np.float32(base.corners)) if base.corners else 0
+                new_area = cv.contourArea(np.float32(candidate.outline)) if candidate.outline else 1
+                if new_area >= .90*old_area:
+                    return candidate
     return replace(base, turns=turns, angle=skew(np.ascontiguousarray(np.rot90(straight, turns))))
 
 
@@ -715,9 +784,122 @@ def _remove_tabletop(rgb, source, outline):
     return rgb
 
 
+def _deskew_map(width, height, angle):
+    matrix = cv.getRotationMatrix2D((width/2, height/2), angle, 1.)
+    out_width = int(np.ceil(height*abs(matrix[0, 1])+width*abs(matrix[0, 0])))
+    out_height = int(np.ceil(height*abs(matrix[0, 0])+width*abs(matrix[0, 1])))
+    check_size(out_width, out_height)
+    matrix[:, 2] += [(out_width-width)/2, (out_height-height)/2]
+    return matrix, (out_width, out_height)
+
+
+def _quarter_map(width, height, turns):
+    turns %= 4
+    if turns == 1:
+        quarter = np.array([[0, 1, 0], [-1, 0, width-1], [0, 0, 1]], np.float64)
+    elif turns == 2:
+        quarter = np.array([[-1, 0, width-1], [0, -1, height-1], [0, 0, 1]], np.float64)
+    elif turns == 3:
+        quarter = np.array([[0, -1, height-1], [1, 0, 0], [0, 0, 1]], np.float64)
+    else:
+        quarter = np.eye(3)
+    return quarter, (height, width) if turns % 2 else (width, height)
+
+
+def _bound_sample(rgb, sampled, map_x, map_y):
+    """Limit one sampled band to its enclosing 2x2 camera pixels per channel.
+
+    Cubic retains small stroke/gap contrast better than linear interpolation,
+    but its negative weights can add dark/bright rims. Local bounds remove
+    those excursions without averaging the stroke back into the paper.
+    Outside the source is white, matching the renderer's constant border.
+    """
+    h, w = rgb.shape[:2]
+    # Clip before conversion so distant projective coordinates cannot overflow.
+    # -2 / size still leave all four neighbors outside, with a white bound.
+    ix = np.floor(np.clip(map_x, -2, w)).astype(np.int32)
+    iy = np.floor(np.clip(map_y, -2, h)).astype(np.int32)
+    low = np.full_like(sampled, 255)
+    high = np.zeros_like(sampled)
+    for dy in (0, 1):
+        for dx in (0, 1):
+            x, y = ix+dx, iy+dy
+            pixels = rgb[y.clip(0, h-1), x.clip(0, w-1)]
+            pixels[(x < 0) | (x >= w) | (y < 0) | (y >= h)] = 255
+            np.minimum(low, pixels, out=low)
+            np.maximum(high, pixels, out=high)
+    np.maximum(sampled, low, out=sampled)
+    np.minimum(sampled, high, out=sampled)
+    return sampled
+
+
+def _planar_straighten(rgb, geom, interpolation=None):
+    """Compose geometry once; default to cubic within the local camera range."""
+    bounded = interpolation is None
+    interpolation = cv.INTER_CUBIC if bounded else interpolation
+    if geom.corners is None:
+        perspective, (width, height) = np.eye(3), rgb.shape[:2][::-1]
+    else:
+        perspective, (width, height) = _perspective_map(rgb.shape, geom.corners, geom.grid)
+    if geom.mesh is None and not geom.angle:
+        # Already a single transform: retain OpenCV's fast homography kernel.
+        sampled = cv.warpPerspective(rgb, perspective, (width, height), flags=interpolation,
+                                     borderMode=cv.BORDER_CONSTANT, borderValue=(255, 255, 255))
+        if bounded:
+            inverse = np.linalg.inv(perspective)
+            xs = np.arange(width, dtype=np.float64)[None, :]
+            band = max(1, min(192, 400_000//width))
+            for top in range(0, height, band):
+                ys = np.arange(top, min(top+band, height), dtype=np.float64)[:, None]
+                denominator = inverse[2, 0]*xs + inverse[2, 1]*ys + inverse[2, 2]
+                x = (inverse[0, 0]*xs + inverse[0, 1]*ys + inverse[0, 2])/denominator
+                y = (inverse[1, 0]*xs + inverse[1, 1]*ys + inverse[1, 2])/denominator
+                _bound_sample(rgb, sampled[top:top+len(ys)], x, y)
+        return np.ascontiguousarray(np.rot90(sampled, geom.turns))
+    mesh_turn, (mesh_width, mesh_height) = _quarter_map(width, height, geom.mesh_turns)
+    remaining, (width, height) = _quarter_map(mesh_width, mesh_height, geom.turns-geom.mesh_turns)
+    deskew, (out_width, out_height) = _deskew_map(width, height, geom.angle)
+    to_crop = cv.invertAffineTransform(deskew)
+    to_mesh = np.linalg.inv(remaining)
+    to_source = np.linalg.inv(mesh_turn @ perspective)
+    result = np.empty((out_height, out_width, 3), np.uint8)
+    xs = np.arange(out_width, dtype=np.float64)[None, :]
+    band = max(1, min(192, 400_000//out_width))
+    for top in range(0, out_height, band):
+        ys = np.arange(top, min(top+band, out_height), dtype=np.float64)[:, None]
+        x = to_crop[0, 0]*xs + to_crop[0, 1]*ys + to_crop[0, 2]
+        y = to_crop[1, 0]*xs + to_crop[1, 1]*ys + to_crop[1, 2]
+        # The old second rotation saw only the cropped rectangle. A combined
+        # transform must not recover surrounding desktop from the original photo.
+        # Linear edge coverage preserves its one-pixel antialiased white border.
+        coverage = (np.clip(x+1, 0, 1)*np.clip(width-x, 0, 1)
+                    *np.clip(y+1, 0, 1)*np.clip(height-y, 0, 1)).astype(np.float32)
+        np.clip(x, 0, width-1, out=x)
+        np.clip(y, 0, height-1, out=y)
+        x, y = (to_mesh[0, 0]*x + to_mesh[0, 1]*y + to_mesh[0, 2],
+                to_mesh[1, 0]*x + to_mesh[1, 1]*y + to_mesh[1, 2])
+        if geom.mesh is not None:
+            x, y = table_coordinates(x, y, geom.mesh, mesh_width, mesh_height,
+                                     rectangular=not geom.angle and (geom.turns-geom.mesh_turns) % 2 == 0)
+            # flatten_table historically replicated the cropped page boundary.
+            np.clip(x, 0, mesh_width-1, out=x)
+            np.clip(y, 0, mesh_height-1, out=y)
+        denominator = to_source[2, 0]*x + to_source[2, 1]*y + to_source[2, 2]
+        map_x = np.float32((to_source[0, 0]*x + to_source[0, 1]*y + to_source[0, 2])/denominator)
+        map_y = np.float32((to_source[1, 0]*x + to_source[1, 1]*y + to_source[1, 2])/denominator)
+        sampled = cv.remap(rgb, map_x, map_y, interpolation,
+                           borderMode=cv.BORDER_CONSTANT, borderValue=(255, 255, 255))
+        if bounded:
+            _bound_sample(rgb, sampled, map_x, map_y)
+        result[top:top+len(ys)] = np.rint(255-(255-sampled.astype(np.float32))*coverage[:, :, None]).astype(np.uint8)
+    return result
+
+
 def straighten(rgb, geom, rotation, *, edge_source=None):
     if geom.outline:
         rgb = _remove_tabletop(rgb, rgb if edge_source is None else edge_source, geom.outline)
+    if geom.surface is None and (geom.corners is not None or geom.mesh is not None):
+        return np.ascontiguousarray(np.rot90(_planar_straighten(rgb, geom), -rotation))
     out = rectify(rgb, geom.surface) if geom.surface is not None else warp(rgb, geom.corners, geom.grid)
     if geom.mesh_turns:
         out = np.ascontiguousarray(np.rot90(out, geom.mesh_turns))
@@ -725,11 +907,19 @@ def straighten(rgb, geom, rotation, *, edge_source=None):
     out = np.ascontiguousarray(np.rot90(out, geom.turns - geom.mesh_turns))
     if geom.angle:
         h, w = out.shape[:2]
-        M = cv.getRotationMatrix2D((w/2, h/2), geom.angle, 1.)
-        nw = int(np.ceil(h*abs(M[0, 1])+w*abs(M[0, 0])))
-        nh = int(np.ceil(h*abs(M[0, 0])+w*abs(M[0, 1])))
-        check_size(nw, nh)
-        M[:, 2] += [(nw-w)/2, (nh-h)/2]
-        out = cv.warpAffine(out, M, (nw, nh), borderValue=(255, 255, 255))
+        matrix, size = _deskew_map(w, h, geom.angle)
+        out = cv.warpAffine(out, matrix, size, borderValue=(255, 255, 255))
     return np.ascontiguousarray(np.rot90(out, -rotation))
+
+
+def source_paper_mask(rgb, geom):
+    """Mask observed paper in camera coordinates, before any white padding."""
+    if not geom.outline:
+        return None
+    sample = small(rgb, 900)
+    h, w = sample.shape[:2]
+    mask = np.zeros((h, w), np.uint8)
+    boundary = np.rint(np.asarray(geom.outline) * [w - 1, h - 1]).astype(np.int32)
+    cv.fillPoly(mask, [boundary], 1)
+    return mask != 0
 

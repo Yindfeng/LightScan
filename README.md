@@ -1,80 +1,111 @@
-# 轻扫 LightScan 1.4.3
+<div align="center">
+  <img src="docs/images/mascot.png" width="148" alt="LightScan 的卡通标识：一只抱着纸页的青绿色小风精灵，带着暖黄色点缀" />
+  <h1>LightScan</h1>
+  <p><strong>把拍下来的纸张，整理成方便保存和分享的扫描文档。</strong></p>
+  <p>Windows 桌面工具 · 本机处理 · 保留原文件</p>
+  <p>
+    <a href="https://github.com/Yindfeng/LightScan/releases/latest"><strong>下载 Windows 版</strong></a>
+    &nbsp; · &nbsp;
+    <a href="#三步完成一份文档">三步上手</a>
+    &nbsp; · &nbsp;
+    <a href="docs/guide.md">使用指南</a>
+    &nbsp; · &nbsp;
+    <a href="https://github.com/Yindfeng/LightScan/issues">问题反馈</a>
+  </p>
+</div>
 
-将照片拖进窗口，即可得到白底清晰的扫描页。软件在本机校正拍摄角度、均匀纸面亮度并增强墨迹，用同一种效果处理每张照片。
+---
 
-对于已经清晰的白底页面截图，轻扫会保留整页排版以及内嵌照片的色调。处理实拍件时，软件会检查自动裁切范围之外是否还有标题、批注等笔迹。复核后纸边仍然不可靠的页面会保留全幅并提示检查。
+手机拍下来的笔记、表格和纸质资料，常常有些歪、底色不均，还散落在不同文件里。LightScan 帮你检查纸边、校正角度、改善纸面明暗，再按顺序保存为 PDF 或图片。
 
-拍到桌面的表格会先按可见纸边裁正，再利用可辨认的多条横线和竖线校正轻微弯曲。纸边和横线已平直的材料使用透视矫正。软件从纸面分区估计偏色和亮度，处理同一页上的冷暖光与投影。证件照区域单独调整明暗，红章和彩笔保留颜色。边缘或表格线不足以支持校正时，可以在预览中检查原图和手动裁剪。
+**拖进来，检查一下，再保存。** 不需要先学会复杂的修图操作。
 
-## 开始使用
+<p align="center">
+  <img src="docs/images/workspace.png" width="1000" alt="LightScan 真实软件界面：左侧排列页面，中间查看扫描结果，上方可切换原图、编辑和导出 PDF" />
+</p>
 
-Windows 10/11 x64 用户可直接下载 [中文安装程序](https://github.com/Yindfeng/LightScan/releases/download/v1.4.3/LightScan-1.4.3-Windows-x64-Setup.exe)。安装时可以勾选“创建桌面快捷方式”，也可以从开始菜单打开轻扫。在 Windows 的“已安装的应用”中可卸载。
+<p align="center"><sub>软件真实界面。页面内容为专门编写的虚构操作示例，不代表实拍照片的增强效果。</sub></p>
 
-1. 完整解压 Windows x64 便携包，双击 `LightScan.exe`。程序和同目录的 `_internal` 需要放在一起。
-2. 拖入照片、PDF 或文件夹。左侧缩略图按顺序排列，中央默认显示扫描结果。文件夹递归读取，支持 JPG、JPEG、PNG、WEBP、BMP、TIFF 和 PDF，大批量材料可在后台处理。
-3. 检查结果后点击导出。默认生成一份 A4、300 DPI 的合并 PDF。可在导出时更改保存位置、纸张、方向、页边距、分辨率和压缩品质，也可选择逐页 PDF、JPG 或 PNG。
+## 这些时候，用得上 LightScan
 
-当本机无法运行随包的定位或方向模型时，页面会标记“兼容处理”，仍可使用本地几何检测与扫描增强。预览失败时，导出窗口可重新读取源文件。
-
-## 看图和整理
-
-- 切换原图与扫描结果可检查笔画、手写批注和表格线。使用滚轮缩放，拖动画布查看细节。
-- 扫描页按可阅读方向自动旋转。页边证据不足时会保留整个画面并标记检查；可手动拖动四角，或把页面再旋转 90°。
-- 在页面列表中拖动即可调整顺序。可多选移除、清空列表，Ctrl+Z 撤销，Ctrl+Y 重做。清空操作只影响当前列表。
-- 打开的会话保留缩略图及处理参数。导出时重新读取源文件，在高分辨率图像上使用预览确认过的几何参数。原始照片的细节决定实际清晰度。
-- 原生数字 PDF 的文字及矢量默认保留，扫描型 PDF 逐页增强。导出为新文档时，表单和注释保留可见外观，不迁移交互状态与原数字签名。
-- 可为合并 PDF 指定体积上限。软件先生成并测量实际文件，再调整 JPEG 品质与输出采样密度；达到 150 DPI、品质 65 的下限仍然超限时，会提示修改上限或拆分材料。
-
-## Word 与 PDF 互转
-
-在“更多”中选择相应转换工具。单独拖入 DOC 或 DOCX 可直接进入 Word 转 PDF。混合拖入 Word、图片及 PDF 时，轻扫先在本机把 Word 排版为临时 PDF，再按导入顺序合并。Word 排版需要本机的桌面版 Microsoft Word 或 LibreOffice Writer。
-
-- **Word 转 PDF**按原文档版式转换，使用本机桌面版 Microsoft Word，或已安装的 LibreOffice Writer。DOCX 中外部链接的模板或图片需要先嵌入副本。
-- **PDF 转 Word**无需安装 Word。需要每张扫描件完整占一页时，选择“保留页面外观”。横页和竖页按各自方向排版，纸张尺寸超出 Word 上限时，纸张与图片一起按比例缩至 297 mm 长边。普通的单张满版 JPEG 扫描页直接嵌入原图。
-- 选择“可编辑文字”可重建文字页的段落与表格。图文混排页按 PDF 的可见图像区域放置配图。含侧转文字的复杂页面保留外观，并在文末附可编辑原文。扫描页的中英文 OCR 文字也按源页码附在文末，方便对照校正。
-
-## 本地文件
-
-图像处理和文字识别使用随包模型。源文件只读，导出重名先确认。预览缓存在会话结束时清理，导出文件经暂存后提交。加密或损坏文件会提示；单幅输入上限为 5500 万像素，单边最多 32000 像素。程序无法还原镜头没有拍到的内容，也不会重绘签名、公章或文字。
-
-## 源码运行和重新打包
-
-构建环境使用 Windows x64 和 Python 3.12。以下命令在源码目录的 PowerShell 中运行。首次安装构建依赖需要访问软件包仓库。
-
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe main.py
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-.\build.ps1 -Python .\.venv\Scripts\python.exe
-```
-
-默认构建结果在 `dist/LightScan/`。构建脚本还会在 `dist/` 生成便携 ZIP 和源码 ZIP。便携包内含对应源码包和许可文件。依赖固定在 `requirements.txt`。桌面控件使用 PySide6-Essentials，图像处理使用 opencv-python-headless，两者分别提供所需 Qt Widgets 模块和 OpenCV 算法。图形显示统一由 Qt 负责。
-
-要生成中文安装程序，先运行上述构建，再用 Inno Setup 6.7.3 的 `ISCC.exe installer\LightScan.iss` 编译。安装器中文语言文件来自 [Inno Setup 上游项目](https://github.com/jrsoftware/issrc/blob/main/Files/Languages/ChineseSimplified.isl)。
-
-| 模块 | 职责 |
+| 你想做什么 | LightScan 可以帮你 |
 | --- | --- |
-| `main.py`、`ui/` | 桌面入口、任务调度、设置、导出对话框、交互预览与裁剪 |
-| `core/sources.py`、`core/model.py` | 文件检查、PDF 分类、文档状态、物理页面布局 |
-| `core/geometry.py`、`core/table_geometry.py`、`core/enhance.py` | 纸边检测、方向与透视矫正、表格线校正、纸面和照片增强、色彩保护 |
-| `core/jobs.py`、`core/cache.py` | 后台任务、暂停取消、预览缓存与会话清理 |
-| `core/export.py` | 高分辨率排版、矢量嵌入、压缩搜索和文件提交 |
-| `core/corners.py`、`core/conversion.py` | 四角模型与逐边验证、Word 排版引擎、PDF 版面重建及离线 OCR |
-| `assets/`、`LightScan.spec`、`build.ps1` | 本地方向模型、图标、样式与 Windows 打包 |
-| `tests/` | 扫描质量、PDF 保真、排版、体积上限及文件保护回归测试 |
+| 把拍歪的纸张摆正 | 自动识别纸边、校正角度；不放心时，可以自己拖动四角 |
+| 整理一叠笔记、清单或表格 | 一次导入多张图片或整个文件夹，调整页序后合成一份 PDF |
+| 让纸面更便于阅读 | 调整光照与底色，保留彩笔和印章的颜色；处理后可对照原图检查 |
+| 把横着或倒着的页面转过来 | 旋转一页或多页，支持撤销和重做 |
+| 提交文件时遇到大小限制 | 设置合并 PDF 的体积上限，在清晰度和文件大小之间选择 |
+| 临时需要 Word / PDF 互转 | 在“更多”中打开转换工具，按需要保存页面外观或提取可编辑文字 |
 
-## 许可与来源
+## 下载与安装
 
-四角预测使用 DocAligner 的 LCNet100 热图模型，由 ONNX Runtime CPU 本地执行。随包权重 SHA-256 为 `f4117b786e3a18470f3865c93f3c2bd69d9b998edd60f385574a5c665e79594e`。[DocAligner 项目与 Apache 2.0 许可](https://github.com/DocsaidLab/DocAligner)
+**[打开下载页面 →](https://github.com/Yindfeng/LightScan/releases/latest)**
 
-纸面网格使用本机 UVDoc 推理。轻扫从 PaddlePaddle 发布的 ONNX 文件（SHA-256 为 54cab30dc2cf347b4f3d6971c833b1c3d84f5ef17280f1f6d15796bff20e63d6）保留至网格输出 p2o.pd_op.add.41.0，对照实际可见纸边后，在原始分辨率上重采样。修改版 assets/page-grid.onnx 的 SHA-256 为 a3b1cbf9ca5216c39cd53cb63af8fbe91414e74d0f0adb1a6f1ba38f56979ae6，许可见 assets/LICENSE-PaddleOCR.txt。[PaddlePaddle 模型](https://huggingface.co/PaddlePaddle/UVDoc_onnx) · [UVDoc 研究项目](https://github.com/tanguymagne/UVDoc)
+在页面下方的 **Assets（下载附件）** 中，选择适合你的文件。当前提供 Windows x64 版本。
 
-纸边出框时，轻扫根据可见的纸张轮廓和桌面边界补充判断。表格微弯校正通过 OpenCV 定位连续横竖线，用这些线估算坐标映射，再对原图像素重采样。[OpenCV 几何变换](https://docs.opencv.org/4.x/da/d54/group__imgproc__transform.html)
+| 选择 | 下载哪个文件 | 怎么打开 |
+| --- | --- | --- |
+| **安装版 · 推荐大多数人使用** | 名称以 `Windows-x64-Setup.exe` 结尾 | 双击安装，之后从桌面快捷方式或开始菜单打开 |
+| **便携版 · 不想安装时使用** | 名称以 `Windows-x64.zip` 结尾 | 完整解压，再双击文件夹内的 `LightScan.exe` |
+| 源码包 · 用于开发和重新构建 | 名称以 `source.zip` 结尾 | 按[构建说明](docs/development.md)准备环境；普通使用无需下载 |
 
-OCR 使用 MuPDF 的 Tesseract 支持及 Tesseract fast 的 `chi_sim`、`eng` 权重，随包附 Apache 2.0 许可。Word 版面重建使用 pdf2docx 和 python-docx。[OCR 权重来源](https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd) · [pdf2docx](https://github.com/ArtifexSoftware/pdf2docx) · [python-docx](https://github.com/python-openxml/python-docx)
+便携版的 `LightScan.exe` 与 `_internal` 文件夹需要放在一起，无需执行卸载。安装版可在 Windows 的“已安装的应用”中卸载。
 
-本版 LightScan 源码以 GNU AGPL v3 发布，见 `LICENSE.txt`。第三方库及模型使用各自许可，便携包中的 `_internal/licenses` 收录依赖分发物的许可文件。PyMuPDF 提供 PDF 处理，Qt / PySide6 提供界面。相关上游项目为 [PyMuPDF](https://github.com/pymupdf/PyMuPDF)、[Qt for Python](https://code.qt.io/cgit/pyside/pyside-setup.git/)、[OpenCV](https://github.com/opencv/opencv)、[NumPy](https://github.com/numpy/numpy)、[Pillow](https://github.com/python-pillow/Pillow)、[psutil](https://github.com/giampaolo/psutil) 和 [PyInstaller](https://github.com/pyinstaller/pyinstaller)。
+## 三步完成一份文档
 
-`assets/orientation.onnx` 是 PaddlePaddle 发布的 PP-LCNet_x1_0_doc_ori ONNX 权重，Apache License 2.0，见 `assets/LICENSE-PaddleOCR.txt`。随包权重固定在提交 `7330ab7039123e46af2dc03154b9969aa412c61d`，SHA-256 为 `af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92`。模型仅输出四个方向的分数。[模型来源](https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/tree/7330ab7039123e46af2dc03154b9969aa412c61d)
+| ① 拖入文件 | ② 检查页面 | ③ 保存结果 |
+| :--- | :--- | :--- |
+| 把照片、PDF 或文件夹拖进窗口，也可以点击“导入文件”。 | 对照原图检查纸边、文字和批注；需要时调整裁剪、方向与页序。 | 点击“导出 PDF”，选好文件名和位置；也可以改为逐页 PDF、JPG 或 PNG。 |
 
+支持 JPG、PNG、WEBP、BMP、TIFF 等常见图片格式。默认导出为一份 A4、300 DPI 的合并 PDF；日常使用可以先保留默认设置。
+
+> **看到“待检查”时，先核对纸边与阅读方向。** 这表示自动判断需要你确认。裁切不可靠时，软件会尽量保留更多内容；你可以在“编辑”中调整四角或旋转页面。
+
+### 保存时，按你的用途选择
+
+<p align="center">
+  <img src="docs/images/export.png" width="480" alt="真实导出对话框：可设置文件名、位置、合并 PDF 格式，并展开纸张、方向、分辨率、图片品质及文件体积上限" />
+</p>
+
+- **想归档或分享：** 选择“合并 PDF”，多页资料放进一个文件。
+- **只需要图片：** 选择 JPG；希望无损保存处理结果时，选择 PNG。
+- **文件有大小要求：** 展开“导出选项”，填写“文件上限”。过小的上限会损失细节，无法满足时软件会提示。
+
+## 常见问题
+
+### 处理时需要联网吗？会上传我的文件吗？
+
+扫描、图像处理和文字识别在本机完成，使用随包提供的模型，不需要把文档上传到服务器。
+
+### 会改动原来的照片或 PDF 吗？
+
+源文件只读，结果另存为新文件。清空软件里的页面列表不会删除原文件；导出遇到同名文件时会先确认。
+
+### 模糊的照片，也能变清楚吗？
+
+LightScan 可以调整角度、纸面明暗和文字显示，但无法补回拍摄时已经丢失的细节，也不会重新生成文字、签名或印章。拍摄时尽量对焦准确、光线均匀，并让纸张完整入镜。
+
+严重模糊、强反光、书脊遮挡、很淡的笔迹或复杂照片区域，仍然需要人工检查。**更黑、更锐，不一定更清楚。**
+
+### Word 和 PDF 互转需要装 Word 吗？
+
+**Word 转 PDF** 需要电脑上安装桌面版 Microsoft Word 或 LibreOffice Writer。**PDF 转 Word** 不需要安装 Word；可以保留页面外观，也可以尝试提取可编辑文字。扫描页的文字识别可能有误，需要对照原页校正，复杂排版不保证完整还原。
+
+### 能在手机或 Mac 上用吗？
+
+当前提供的是 Windows x64 桌面程序，暂无手机或 macOS 安装包。
+
+## 进一步了解
+
+- [使用指南](docs/guide.md)：裁剪、旋转、排序、文件格式、快捷键与使用限制。
+- [源码运行与构建](docs/development.md)：开发环境、模型资源和打包步骤。
+- [许可与来源](docs/credits.md)：开源依赖、模型来源及校验信息。
+- [版本更新](https://github.com/Yindfeng/LightScan/releases)：查看每次发布的变化和下载附件。
+- [反馈问题](https://github.com/Yindfeng/LightScan/issues)：说明操作步骤、使用版本和遇到的现象；示例文件请先去除私人信息。
+
+---
+
+<p align="center">
+  轻一点整理，清楚地留存。<br />
+  <sub>由 <a href="https://github.com/Yindfeng">Yindfeng</a> 制作 · <a href="LICENSE.txt">AGPL-3.0</a> 开源</sub>
+</p>

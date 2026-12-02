@@ -16,7 +16,8 @@ for name in ("PySide6-Essentials", "shiboken6", "opencv-python-headless", "numpy
 a = Analysis([str(root/"main.py")], pathex=[str(root)], binaries=[], datas=datas,
              hiddenimports=[], hookspath=[], runtime_hooks=[], noarchive=False,
              excludes=["tkinter", "matplotlib", "pymupdf4llm", "pymupdf_layout",
-                       "numpy.f2py", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtWebEngineCore", "IPython"])
+                       "numpy.f2py", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtWebEngineCore", "IPython",
+                       "torch", "paddle", "onnx", "gradio"])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="LightScan", console=False,
           icon=str(root/"assets"/"LightScan.ico"), upx=False)

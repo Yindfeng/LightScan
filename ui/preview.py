@@ -29,6 +29,8 @@ class Preview(QWidget):
         self.quad = []
         self.message = ""
         self.hover_drop = False
+        self.full_resolution = False
+        self.revision = 0
 
     def fit(self):
         self.zoom, self.pan = 1., QPointF()
@@ -39,21 +41,48 @@ class Preview(QWidget):
             return
         self.fit()
         raw = self.view == VIEWS[1] or self.edit
-        rect = self.content_rect(self.panel(), raw)
+        panel = self.compare_panel(1) if self.view == VIEWS[2] and not self.edit else self.panel()
+        rect = self.content_rect(panel, raw)
         width = self.raw.width() if raw else self.result.width()
         self.zoom = width/max(1, rect.width())/self.devicePixelRatioF()
         self.update()
 
-    def set_page(self, page, raw=None, result=None, message="", reset=True):
+    def set_page(self, page, raw=None, result=None, message="", reset=True, *, full_resolution=False):
         self.page, self.message = page, message
         self.raw, self.result = raw or QImage(), result or QImage()
+        self.full_resolution = full_resolution
         if reset:
+            self.revision += 1
             self.edit = False
             self.fit()
         self.update()
 
     def panel(self):
         return QRectF(self.rect()).adjusted(22, 22, -22, -22)
+
+    def compare_panel(self, index):
+        return QRectF(index*self.width()/2+9, 30, self.width()/2-18, self.height()-48)
+
+    def needs_detail(self):
+        """Request original pixels only when a visible image outgrows its preview."""
+        if self.page is None or self.edit or self.full_resolution or self.raw.isNull() or self.result.isNull():
+            return False
+        if (self.page.source.kind == "image"
+                and max(self.raw.width(), self.raw.height()) >= max(self.page.source.size)):
+            return False
+        if self.view == VIEWS[2]:
+            panels = ((self.compare_panel(0), True), (self.compare_panel(1), False))
+        elif self.view == VIEWS[3]:
+            panels = ((self.panel(), True), (self.panel(), False))
+        else:
+            panels = ((self.panel(), self.view == VIEWS[1]),)
+        ratio = self.devicePixelRatioF()
+        for panel, raw in panels:
+            image = self.raw if raw else self.result
+            rect = self.content_rect(panel, raw)
+            if rect.width()*ratio > image.width() or rect.height()*ratio > image.height():
+                return True
+        return False
 
     def sheet_rect(self, panel, original):
         im = self.raw if original else self.result
@@ -98,7 +127,7 @@ class Preview(QWidget):
             self.draw_page(p, area, self.edit or self.view == VIEWS[1])
         elif self.view == VIEWS[2]:
             for i, label in enumerate(("原图", "结果")):
-                half = QRectF(i*self.width()/2+9, 30, self.width()/2-18, self.height()-48)
+                half = self.compare_panel(i)
                 p.save()
                 p.setClipRect(half)
                 self.draw_page(p, half, i == 0)

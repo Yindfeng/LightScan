@@ -1,6 +1,6 @@
 [project]
 name = "lightscan-desktop"
-version = "1.4.3"
+version = "1.5.2"
 description = "Offline Windows document scanning workbench"
 requires-python = ">=3.11,<3.13"
 dynamic = ["dependencies"]

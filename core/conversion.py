@@ -1,6 +1,7 @@
 """Isolated offline document conversions. Only page counts/status cross the worker boundary."""
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from contextlib import ExitStack, contextmanager
+from tempfile import TemporaryDirectory, gettempdir
 from zipfile import ZipFile
 from xml.etree import ElementTree
 import io
@@ -22,6 +23,64 @@ PDF = "PDF 转 Word"
 EDITABLE = "可编辑文字（扫描页附 OCR）"
 FACSIMILE = "保留页面外观"
 ASSETS = Path(__file__).resolve().parents[1]/"assets"
+
+
+def _ocr_ascii_path(folder):
+    """Tesseract's Windows file opener needs an ASCII spelling of the path."""
+    path = str(folder)
+    if path.isascii():
+        return path
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    short_path = ctypes.WinDLL("kernel32", use_last_error=True).GetShortPathNameW
+    short_path.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+    short_path.restype = wintypes.DWORD
+    size = short_path(path, None, 0)
+    if size:
+        buffer = ctypes.create_unicode_buffer(size)
+        written = short_path(path, buffer, size)
+        if 0 < written < size and buffer.value.isascii():
+            return buffer.value
+    return None
+
+
+@contextmanager
+def ocr_tessdata():
+    """Keep only OCR weights in a private ASCII directory when Windows needs it."""
+    source = (ASSETS/"tessdata").resolve()
+    weights = ("chi_sim.traineddata", "eng.traineddata")
+    if not all((source/name).is_file() for name in weights):
+        raise ExportError("本机文字识别模型不完整，请重新安装 LightScan。")
+    direct = str(source) if os.name != "nt" else _ocr_ascii_path(source)
+    if direct is not None:
+        yield direct
+        return
+    # Short names can be disabled, including for a Chinese user's TEMP folder.
+    # Never change the process-wide environment or current directory for OCR.
+    roots = [Path(gettempdir())]
+    for key in ("SystemRoot", "WINDIR"):
+        if os.environ.get(key):
+            roots.append(Path(os.environ[key])/"Temp")
+    if os.environ.get("PROGRAMDATA"):
+        roots.append(Path(os.environ["PROGRAMDATA"]))
+    temporary = None
+    for root in dict.fromkeys(roots):
+        usable = _ocr_ascii_path(root)
+        if usable is None or not root.is_dir():
+            continue
+        try:
+            temporary = TemporaryDirectory(prefix="lightscan-ocr-", dir=usable)
+            break
+        except OSError:
+            continue
+    if temporary is None:
+        raise ExportError("文字识别需要一个可写的英文临时目录，请检查 Windows 临时目录权限。")
+    with temporary as folder:
+        for name in weights:
+            shutil.copyfile(source/name, Path(folder)/name)
+        yield folder
 
 
 def write_status(folder, name, state):
@@ -371,7 +430,8 @@ def pdf_word(source, output, folder, mode):
     logging.disable(logging.CRITICAL)
     docx = Document()
     text_entries = []
-    with pdf.open(source) as doc:
+    with ExitStack() as resources, pdf.open(source) as doc:
+        tessdata = None
         if doc.needs_pass:
             raise ExportError("PDF 有密码保护，请先解锁副本。")
         for i, page in enumerate(doc):
@@ -398,7 +458,9 @@ def pdf_word(source, output, folder, mode):
                     if not text or sparse_overlay:
                         write_status(folder, "progress.json", {"i": i, "n": len(doc), "msg": "正在本机识别扫描文字"})
                         dpi = max(1, int(72*pdf_matrix(page, 280).a))
-                        tp = page.get_textpage_ocr(language="chi_sim+eng", dpi=dpi, full=True, tessdata=str(ASSETS/"tessdata"))
+                        if tessdata is None:
+                            tessdata = resources.enter_context(ocr_tessdata())
+                        tp = page.get_textpage_ocr(language="chi_sim+eng", dpi=dpi, full=True, tessdata=tessdata)
                         text = page.get_text("text", textpage=tp, sort=True).strip()
                     text_entries.append((i+1, text, True))
     if text_entries:

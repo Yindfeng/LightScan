@@ -19,7 +19,7 @@ class Settings:
     direction: str = "自动"
     margin: float = 0
     dpi: int = 300
-    quality: int = 88
+    quality: int = 94
     custom: tuple[float, float] = (210, 297)
 
 
@@ -76,6 +76,7 @@ class Geometry:
     mesh_turns: int = 0
     model_notice: str = ""
     preserve_tones: bool = False
+    lighting: np.ndarray | None = field(default=None, compare=False, repr=False)
 
 
 def page_mm(page, aspect):

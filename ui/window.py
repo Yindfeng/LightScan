@@ -29,7 +29,7 @@ from .page_list import PageList, PageDelegate
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("轻扫 LightScan 1.4.3")
+        self.setWindowTitle("LightScan 1.5.2")
         self.setAcceptDrops(True)
         screen = QApplication.primaryScreen().availableGeometry()
         self.resize(min(1140, int(screen.width()*.96)), min(780, int(screen.height()*.93)))
@@ -42,6 +42,7 @@ class Window(QMainWindow):
         self.pool_size = concurrency()
         self.pool = ThreadPoolExecutor(max_workers=self.pool_size)
         self.pending, self.results, self.errors, self.geometry = {}, {}, {}, {}
+        self.detail_views, self.detail_failures = {}, set()
         self.events = SimpleQueue()
         self.control = Control()
         self.stopped = self.closing = self.exporting = self.importing = False
@@ -68,12 +69,9 @@ class Window(QMainWindow):
         mark = QLabel()
         mark.setPixmap(self.windowIcon().pixmap(32, 32))
         top.addWidget(mark)
-        brand = QLabel("轻扫")
+        brand = QLabel("LightScan")
         brand.setObjectName("brand")
         top.addWidget(brand)
-        name = QLabel("LightScan")
-        name.setObjectName("wordmark")
-        top.addWidget(name)
         top.addStretch()
         self.open_btn = button("导入文件", self.pick)
         top.addWidget(self.open_btn)
@@ -121,6 +119,7 @@ class Window(QMainWindow):
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self.context)
         self.list.currentItemChanged.connect(self.selection_changed)
+        self.list.itemSelectionChanged.connect(self.status)
         self.list.model().rowsMoved.connect(self.moved)
         self.list.external.connect(self.start_import)
         ll.addWidget(self.list)
@@ -152,7 +151,17 @@ class Window(QMainWindow):
         mt.addWidget(self.segments)
         self.edit_btn = button("编辑", style="menuButton")
         page_menu = QMenu(self.edit_btn)
-        page_menu.addAction("顺时针旋转", self.rotate)
+        self.rotation_actions = []
+        for label, turns, key in [("顺时针 90°", 1, "Ctrl+R"),
+                                  ("逆时针 90°", -1, "Ctrl+Shift+R"),
+                                  ("旋转 180°", 2, "Ctrl+Alt+R")]:
+            action = QAction(label, self)
+            action.setShortcut(QKeySequence(key))
+            action.triggered.connect(lambda checked=False, amount=turns: self.rotate(turns=amount))
+            self.addAction(action)
+            page_menu.addAction(action)
+            self.rotation_actions.append(action)
+        page_menu.addSeparator()
         page_menu.addAction("调整裁剪四角", self.crop)
         page_menu.addSeparator()
         page_menu.addAction("适应窗口", lambda: self.preview.fit())
@@ -243,7 +252,12 @@ class Window(QMainWindow):
         if key in self.errors:
             state = "处理失败"
         elif data:
-            state = "保留矢量" if page.native else "需检查四角" if data.geom.review else "已处理"
+            state = "保留矢量" if page.native else "待检查" if data.geom.review else "已处理"
+            if not page.native and not data.geom.review:
+                if data.geom.surface is not None:
+                    state = "曲面已展平"
+                elif data.geom.lighting is not None:
+                    state = "已校正光照"
             if data.geom.model_notice:
                 state = "兼容处理 · 待检查"
             item.setIcon(QIcon(str(data.thumb)))
@@ -393,8 +407,10 @@ class Window(QMainWindow):
         menu.addAction("全选页面", self.list.selectAll)
         menu.addAction("取消选择", self.list.clearSelection)
         menu.addSeparator()
-        for label, fn in [("在此页前插入…", lambda: self.pick(insert=True)), ("顺时针旋转", self.rotate),
-                          ("调整裁剪四角", self.crop), ("重新处理", self.retry), ("移除所选页面", self.remove)]:
+        menu.addAction("在此页前插入…", lambda: self.pick(insert=True))
+        for action in self.rotation_actions:
+            menu.addAction(action)
+        for label, fn in [("调整裁剪四角", self.crop), ("重新处理", self.retry), ("移除所选页面", self.remove)]:
             menu.addAction(label, fn)
         p = self.active()
         if p:
@@ -410,9 +426,13 @@ class Window(QMainWindow):
     def set_corners(self, page, corners):
         self.change([replace(p, corners=corners) if p.uid == page.uid else p for p in self.pages])
 
-    def rotate(self):
+    def rotate(self, *, turns=1):
+        if self.exporting or self.importing or self.preview.edit:
+            return
         ids = self.selected()
-        self.change([replace(p, rotation=(p.rotation+1)%4) if p.uid in ids else p for p in self.pages])
+        # Rotation is metadata: every preview/export starts from the source and
+        # shares the same geometry, so repeated turns do not resample old scans.
+        self.change([replace(p, rotation=(p.rotation+turns)%4) if p.uid in ids else p for p in self.pages])
 
     def remove(self):
         ids = self.selected()
@@ -461,6 +481,7 @@ class Window(QMainWindow):
                 self.results.pop(page.scan_key(), None)
                 self.errors.pop(page.scan_key(), None)
                 self.geometry.pop((page.uid, page.corners), None)
+                self.detail_failures.discard(page)
         self.refresh()
 
     def crop(self):
@@ -478,6 +499,7 @@ class Window(QMainWindow):
             if p.native and QMessageBox.question(self, "裁剪原生 PDF", "手动裁剪将把此页转换为扫描图像。继续吗？") != QMessageBox.Yes:
                 return
             self.preview.edit = True
+            self.preview.revision += 1
             frame = ((0, 0), (1, 0), (1, 1), (0, 1))
             initial = p.corners or data.geom.corners or frame
             self.preview.quad = list(initial if valid_quad(initial) else frame)
@@ -486,6 +508,7 @@ class Window(QMainWindow):
             self.edit_btn.hide()
             self.crop_btn.show()
             self.cancel_crop.show()
+        self.status()
 
     def exit_crop(self):
         self.preview.edit = False
@@ -494,16 +517,32 @@ class Window(QMainWindow):
         self.crop_btn.hide()
         self.cancel_crop.hide()
         self.preview.update()
+        self.status()
 
-    def detail(self):
+    def detail(self, *, automatic=False):
         p = self.active()
-        if not p or self.exporting or self.stopped or not (data := self.results.get(p.scan_key())):
+        if (not p or self.exporting or self.importing or self.stopped or self.closing
+                or self.control.paused.is_set() or self.preview.edit
+                or not (data := self.results.get(p.scan_key()))):
             return
-        if any(meta[0] == "detail" for meta in self.pending.values()):
+        if self.preview.page == p and self.preview.full_resolution:
+            if not automatic:
+                self.preview.one_to_one()
             return
+        if automatic and (p in self.detail_failures or len(self.pending) >= self.pool_size):
+            return
+        for future, (kind, page) in self.pending.items():
+            if kind in ("detail", "detail_auto"):
+                # A manual 1:1 request can reuse a matching automatic job.
+                if not automatic and page == p:
+                    self.pending[future] = ("detail", p)
+                    self.detail_views[future] = self.preview.revision
+                return
+        self.detail_failures.discard(p)
         self.task.setText("正在载入全分辨率细节")
         f = self.pool.submit(preview_job, p, self.cache, self.control, data.geom, True)
-        self.pending[f] = ("detail", p)
+        self.pending[f] = ("detail_auto" if automatic else "detail", p)
+        self.detail_views[f] = self.preview.revision
 
     def export_dialog(self):
         if not self.pages or self.exporting or self.importing:
@@ -577,6 +616,7 @@ class Window(QMainWindow):
             if not future.done():
                 continue
             kind, value = self.pending.pop(future)
+            detail_revision = self.detail_views.pop(future, None)
             if kind == "import":
                 self.importing = False
             if kind in ("export", "convert"):
@@ -603,11 +643,17 @@ class Window(QMainWindow):
                     self.results[value.scan_key()] = result
                     self.geometry[(value.uid, value.corners)] = result.geom
                     self.update_item(value)
-                elif kind == "detail":
-                    if self.active() == value:
-                        self.preview.set_page(value, QImage(str(result.raw)), QImage(str(result.result)))
-                        self.preview.one_to_one()
-                    self.task.setText("就绪")
+                elif kind in ("detail", "detail_auto"):
+                    if (self.active() == value and self.preview.page == value and not self.preview.edit
+                            and self.preview.revision == detail_revision):
+                        raw, scan = QImage(str(result.raw)), QImage(str(result.result))
+                        if raw.isNull() or scan.isNull():
+                            raise ValueError("全分辨率预览无法读取")
+                        self.preview.set_page(value, raw, scan, reset=False, full_resolution=True)
+                        if kind == "detail":
+                            self.preview.one_to_one()
+                    if self.task.text() == "正在载入全分辨率细节":
+                        self.task.setText("就绪")
                 elif kind == "export":
                     self.task.setText("导出完成")
                     QMessageBox.information(self, "导出完成", f"已保存 {len(result)} 个文件。\n{result[0]}")
@@ -619,12 +665,18 @@ class Window(QMainWindow):
             except Cancelled:
                 pass
             except Exception as exc:
-                msg = describe_error(exc, {"preview": "预览", "export": "导出", "detail": "载入原图",
+                msg = describe_error(exc, {"preview": "预览", "export": "导出", "detail": "载入原图", "detail_auto": "载入原图",
                                            "import": "导入", "convert": "文档转换"}.get(kind, "处理"))
                 if kind == "preview":
                     self.errors[value.scan_key()] = msg
                     self.update_item(value)
+                elif kind == "detail_auto":
+                    self.detail_failures.add(value)
+                    if self.active() == value:
+                        self.task.setText("高清预览未载入 · 可在编辑中重试原始尺寸")
                 else:
+                    if kind == "detail":
+                        self.detail_failures.add(value)
                     self.task.setText("任务失败")
                     QMessageBox.warning(self, "任务失败", msg)
         if self.closing:
@@ -632,7 +684,11 @@ class Window(QMainWindow):
                 self.close()
             return
         if not self.stopped and not self.exporting and not self.control.paused.is_set():
+            self.show_current()
+            if self.preview.needs_detail():
+                self.detail(automatic=True)
             pending_keys = {v.scan_key() for k, v in self.pending.values() if k == "preview"}
+            pending_geometry = {(v.uid, v.corners) for k, v in self.pending.values() if k == "preview"}
             current = self.active()
             for page in ([current] if current else [])+self.pages:
                 if len(self.pending) >= self.pool_size:
@@ -640,9 +696,15 @@ class Window(QMainWindow):
                 key = page.scan_key()
                 if key in self.results or key in self.errors or key in pending_keys:
                     continue
-                f = self.pool.submit(preview_job, page, self.cache, self.control, self.geometry.get((page.uid, page.corners)))
+                geometry_key = (page.uid, page.corners)
+                # A turn made during the first preview must wait for its
+                # geometry, rather than starting the model again in parallel.
+                if geometry_key not in self.geometry and geometry_key in pending_geometry:
+                    continue
+                f = self.pool.submit(preview_job, page, self.cache, self.control, self.geometry.get(geometry_key))
                 self.pending[f] = ("preview", page)
                 pending_keys.add(key)
+                pending_geometry.add(geometry_key)
                 if not self.importing:
                     self.task.setText("正在处理")
         self.show_current()
@@ -680,6 +742,8 @@ class Window(QMainWindow):
         self.undo_btn.setVisible(not total and bool(self.undo_stack) and not busy)
         for obj in (self.edit_btn, self.crop_btn, self.segments):
             obj.setEnabled(bool(total) and not busy)
+        for action in self.rotation_actions:
+            action.setEnabled(bool(self.selected()) and not busy and not self.preview.edit)
         working = bool(self.pending) or done+failed < total
         converting = any(kind == "convert" for kind, _ in self.pending.values())
         self.pause_btn.setVisible((working or self.stopped or self.control.paused.is_set()) and not converting)

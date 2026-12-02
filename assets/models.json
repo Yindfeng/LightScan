@@ -1,0 +1,64 @@
+{
+  "version": "1.5.0",
+  "models": [
+    {
+      "source": "corners.onnx",
+      "file": "corners.onnx.gz",
+      "storage": "fp16 kernels + float32 computation + gzip",
+      "source_sha256": "f4117b786e3a18470f3865c93f3c2bd69d9b998edd60f385574a5c665e79594e",
+      "unpacked_sha256": "c5476ac0ecc7a514d77de39ea32fa5af6dfa5a82aa65c14ad2fa5fabc93d94ba",
+      "sha256": "fc4478b074239d1894f15c7132b0e7b24ad7b64cb0a0ac62658beda0574b4d4b",
+      "source_bytes": 4767987,
+      "unpacked_bytes": 2481501,
+      "packed_bytes": 2236245,
+      "fp16_parameters": 1145344,
+      "upstream": "https://github.com/DocsaidLab/DocAligner",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "page-grid.onnx",
+      "file": "page-grid.onnx.gz",
+      "storage": "fp16 kernels + float32 computation + gzip",
+      "source_sha256": "a3b1cbf9ca5216c39cd53cb63af8fbe91414e74d0f0adb1a6f1ba38f56979ae6",
+      "unpacked_sha256": "9e51920fef0ae3ed180aa95bb1544353c30a2c02f2b64c5df12b8290562fc46d",
+      "sha256": "8a5a45e8b02e80595e1f22a9b2a2b53334434a84a82e97d1fae6fe6288bcb2d9",
+      "source_bytes": 31682817,
+      "unpacked_bytes": 15910686,
+      "packed_bytes": 14677902,
+      "fp16_parameters": 7887776,
+      "upstream": "https://huggingface.co/PaddlePaddle/UVDoc_onnx",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "orientation.onnx",
+      "file": "orientation.onnx.gz",
+      "storage": "lossless gzip",
+      "source_sha256": "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92",
+      "unpacked_sha256": "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92",
+      "sha256": "a76682d3a22097242680126cde3bb34e95fa07239f48863f045a328fe56005f5",
+      "source_bytes": 6788069,
+      "unpacked_bytes": 6788069,
+      "packed_bytes": 6282189,
+      "fp16_parameters": 0,
+      "upstream": "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/tree/7330ab7039123e46af2dc03154b9969aa412c61d",
+      "license": "Apache-2.0"
+    },
+    {
+      "source": "docres.pkl",
+      "file": "restoration.onnx.gz",
+      "upstream": "https://github.com/ZZZHANG-jx/DocRes",
+      "source_commit": "d3e3a18c7c7ad10e4615ca2eb6a10f83128d8560",
+      "checkpoint_provenance": "validation/docres-sources.json",
+      "source_sha256": "1d6a89d754fe1e58ffd1865eab0ef3f03344798d39197b2d9a77ce4fbc8c02fd",
+      "sha256": "c0427c3236487e1b4b7f3cf95584d3d84b57cf774fad13c01d6086f1f700a5ae",
+      "unpacked_sha256": "5a242a9a931e911837dd422fa0be7fc7025a540dab43a1f63708c99401b22315",
+      "packed_bytes": 28200692,
+      "unpacked_bytes": 31881407,
+      "source_bytes": 183260711,
+      "storage": "fp16 kernels + float32 computation + gzip",
+      "license": "MIT"
+    }
+  ],
+  "total_packed_bytes": 51397028,
+  "note": "Weight storage compression, not INT8 computation. Numerical validation in validation/."
+}

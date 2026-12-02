@@ -1,0 +1,75 @@
+# Only reviewed project files belong in source control. Documents dropped at
+# the project root and personal project notes remain local.
+/*
+!/.gitignore
+!/AGENTS.md
+!/LICENSE.txt
+!/LightScan.spec
+!/README.md
+!/build.ps1
+!/main.py
+!/package_release.py
+!/pyproject.toml
+!/requirements.txt
+!/core/
+!/ui/
+!/tests/
+!/assets/
+!/licenses/
+!/installer/
+!/tools/
+!/validation/
+!/docs/
+
+# Generated programs, release packages, processing output and private records.
+/build/
+/dist/
+/outputs/
+/项目记录/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.env
+.env.*
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+*.zip
+*.7z
+*.rar
+*.exe
+*.msi
+
+# Do not publish imported documents, real-photo test inputs or effect previews.
+# Reviewed application artwork uses assets/LightScan.ico.
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[pP][nN][gG]
+*.[wW][eE][bB][pP]
+*.[bB][mM][pP]
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]
+*.[hH][eE][iI][cC]
+*.[pP][dD][fF]
+*.[dD][oO][cC]
+*.[dD][oO][cC][xX]
+
+# Reviewed public branding and screenshots of an authored demonstration page.
+!/docs/images/mascot.png
+!/docs/images/workspace.png
+!/docs/images/export.png
+
+# Publish only the established model provenance and numeric validation reports.
+/validation/*
+!/validation/alignment-compression.json
+!/validation/docres-compression.json
+!/validation/docres-sources.json

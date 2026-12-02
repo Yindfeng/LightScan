@@ -1,0 +1,35 @@
+{
+  "source_commit": "d3e3a18c7c7ad10e4615ca2eb6a10f83128d8560",
+  "files": {
+    "restormer_arch.py": {
+      "url": "https://raw.githubusercontent.com/ZZZHANG-jx/DocRes/d3e3a18c7c7ad10e4615ca2eb6a10f83128d8560/models/restormer_arch.py",
+      "sha256": "4a6f50552cf21c016f3c38f0302ff9c9cea07a38111c219ef9e67279e60d6915",
+      "bytes": 12203
+    },
+    "official_inference.py": {
+      "url": "https://raw.githubusercontent.com/ZZZHANG-jx/DocRes/d3e3a18c7c7ad10e4615ca2eb6a10f83128d8560/inference.py",
+      "sha256": "32dcebbebb98f55a1b1e1022f61519662489807ddf146e76d4fa7b09c55b6ded",
+      "bytes": 13207
+    },
+    "LICENSE-DocRes.txt": {
+      "url": "https://raw.githubusercontent.com/ZZZHANG-jx/DocRes/d3e3a18c7c7ad10e4615ca2eb6a10f83128d8560/LICENSE",
+      "sha256": "2fa58d878abc9ea7b2e4780e736eb45c904ace4cb167504b8549210f3d32df1e",
+      "bytes": 1069
+    },
+    "docres.pkl": {
+      "url": "https://huggingface.co/DaVinciCode/doctra-docres-main/resolve/bda6419b1ccb2a63f1f34de2adfc237986587205/docres.pkl",
+      "sha256": "1d6a89d754fe1e58ffd1865eab0ef3f03344798d39197b2d9a77ce4fbc8c02fd",
+      "bytes": 183260711
+    },
+    "for_appearance.png": {
+      "url": "https://raw.githubusercontent.com/ZZZHANG-jx/DocRes/d3e3a18c7c7ad10e4615ca2eb6a10f83128d8560/input/for_appearance.png",
+      "sha256": "609b6300dea85dad6f02da938657bc64c3d3f69e5b628648e039b4d567e1941f",
+      "bytes": 8874797
+    },
+    "for_deshadowing.jpg": {
+      "url": "https://raw.githubusercontent.com/ZZZHANG-jx/DocRes/d3e3a18c7c7ad10e4615ca2eb6a10f83128d8560/input/for_deshadowing.jpg",
+      "sha256": "0fb3ed825ecd17cd08b91d78e15c8f13f2a87f3121688008c20d280684d041d4",
+      "bytes": 374517
+    }
+  }
+}

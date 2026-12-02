@@ -85,7 +85,42 @@ def _boundary(strip, along, predicted, direction):
     return None,False
 
 
-def detect_surface(rgb, *, suppress_print=False):
+def valid_surface(grid):
+    """A usable inverse map must preserve orientation throughout every cell."""
+    g = np.asarray(grid)
+    if (g.ndim != 3 or g.shape[2] != 2 or min(g.shape[:2]) < 3
+            or not np.isfinite(g).all() or g.min() < 0 or g.max() > 1):
+        return False
+    top, bottom = np.diff(g, axis=1)[:-1], np.diff(g, axis=1)[1:]
+    left, right = np.diff(g, axis=0)[:, :-1], np.diff(g, axis=0)[:, 1:]
+    determinants = np.stack([dx[:, :, 0]*dy[:, :, 1]-dx[:, :, 1]*dy[:, :, 0]
+                             for dx, dy in ((top, left), (top, right),
+                                            (bottom, left), (bottom, right))])
+    area = determinants.mean(axis=0)
+    return bool(determinants.min() > 0 and area.sum() >= .24
+                and np.percentile(area, 99) <= 4*np.percentile(area, 1))
+
+
+def _frame_surface(grid):
+    """Keep an existing PDF page's entire perimeter, including its margins."""
+    g = np.asarray(grid, dtype=np.float32)
+    u, v = np.meshgrid(np.linspace(0, 1, g.shape[1]), np.linspace(0, 1, g.shape[0]))
+    identity = np.float32(np.stack((u, v), axis=-1))
+    delta = g-identity
+    border = np.concatenate((delta[0], delta[-1], delta[:, 0], delta[:, -1]))
+    if np.max(np.linalg.norm(border, axis=1)) > .06:
+        return None
+    u, v = u[:, :, None], v[:, :, None]
+    edges = (1-u)*delta[:, :1] + u*delta[:, -1:] + (1-v)*delta[:1] + v*delta[-1:]
+    corners = ((1-u)*(1-v)*delta[0, 0] + u*(1-v)*delta[0, -1]
+               + (1-u)*v*delta[-1, 0] + u*v*delta[-1, -1])
+    g = np.float32(g-edges+corners)
+    g[[0, -1]] = identity[[0, -1]]
+    g[:, [0, -1]] = identity[:, [0, -1]]
+    return g if valid_surface(g) else None
+
+
+def detect_surface(rgb, *, suppress_print=False, preserve_frame=False):
     h,w = rgb.shape[:2]
     if min(w,h)<96 or max(w,h)>5*min(w,h):
         return None
@@ -93,6 +128,8 @@ def detect_surface(rgb, *, suppress_print=False):
     g = (infer("page-grid.onnx", 2, tensor)[0].transpose(1,2,0)+1)*.5
     if not np.isfinite(g).all():
         return None
+    if preserve_frame:
+        return _frame_surface(g)
     lab = cv.GaussianBlur(cv.cvtColor(rgb,cv.COLOR_RGB2LAB),(3,3),.7)
     # Remove narrow ink strokes from the boundary evidence. Otherwise a row
     # of characters above a ruled table can look like a continuous paper edge.
@@ -137,11 +174,73 @@ def detect_surface(rgb, *, suppress_print=False):
             else:
                 g[:,:,1]=original[:,:,1]+(1-v)*deltas[0]+v*deltas[1]
     g=np.clip(g,0,1)
-    dx,dy=np.diff(g,axis=1)[:-1],np.diff(g,axis=0)[:,:-1]
-    area=dx[:,:,0]*dy[:,:,1]-dx[:,:,1]*dy[:,:,0]
-    if area.min()<=0 or area.sum()<.24 or np.percentile(area,99)>4*np.percentile(area,1):
-        return None
-    return g
+    return g if valid_surface(g) else None
+
+
+def _content_lines(rgb):
+    """Measure several text/rule baselines independently of the predicted mesh."""
+    h, w = rgb.shape[:2]
+    scale = min(1., 880/max(h, w))
+    if min(h, w)*scale < 160:
+        return []
+    gray = cv.cvtColor(cv.resize(rgb, (round(w*scale), round(h*scale)),
+                                interpolation=cv.INTER_AREA), cv.COLOR_RGB2GRAY)
+    h, w = gray.shape
+    background = cv.morphologyEx(gray, cv.MORPH_CLOSE, np.ones((17, 17), np.uint8))
+    ink = np.uint8(cv.subtract(background, gray) > 25)
+    # Join neighboring letters into lines; solid photographs and large graphics
+    # are excluded by line height, coverage and foreground density below.
+    groups = cv.dilate(ink, np.ones((3, max(9, round(.027*w))), np.uint8))
+    _, labels, stats, _ = cv.connectedComponentsWithStats(groups)
+    lines = []
+    for label, (x, y, width, height, _) in enumerate(stats[1:], 1):
+        if width < .38*w or not 2 <= height < .105*h or y < .025*h or y+height > .975*h:
+            continue
+        pixels = (labels[y:y+height, x:x+width] == label) & (ink[y:y+height, x:x+width] != 0)
+        if pixels.mean() > .55:
+            continue
+        bins = np.linspace(0, width, 25).astype(int)
+        xs, ys = [], []
+        for lo, hi in zip(bins[:-1], bins[1:]):
+            rows, cols = np.nonzero(pixels[:, lo:hi])
+            if len(rows) >= max(3, (hi-lo)*.3):
+                xs.append(x+(lo+hi)/2)
+                ys.append(y+float(np.percentile(rows, 65)))
+        if len(xs) < 18 or max(xs)-min(xs) < .36*w:
+            continue
+        xs, ys = np.asarray(xs)/w, np.asarray(ys)/h
+        # Smooth letter-height variation before estimating broad page curvature.
+        smooth = cv.GaussianBlur(ys[None], (5, 1), 1, borderType=cv.BORDER_REPLICATE)[0]
+        slope = np.polyfit(xs, smooth, 1)
+        residual = smooth-np.polyval(slope, xs)
+        bend = float(np.percentile(residual, 90)-np.percentile(residual, 10))
+        lines.append((float(np.median(ys)), bend, float(max(xs)-min(xs))))
+    return sorted(lines)
+
+
+def curved_content(rgb):
+    lines = _content_lines(rgb)
+    return (len(lines) >= 4 and lines[-1][0]-lines[0][0] >= .28
+            and np.median([line[1] for line in lines]) >= .005)
+
+
+def content_supports_dewarp(before, after):
+    """Accept a mesh only when observed curved writing becomes markedly straighter."""
+    old, new = _content_lines(before), _content_lines(after)
+    if len(old) < 4 or len(new) != len(old):
+        return False
+    if min(old[-1][0]-old[0][0], new[-1][0]-new[0][0]) < .28:
+        return False
+    a, b = np.array(old), np.array(new)
+    if abs(np.median(a[:, 2])-np.median(b[:, 2])) > .12:
+        return False
+    # Straight source lines are a veto: a curved model must not bend a header or
+    # a table rule while improving only the bulk of a page.
+    if np.any((a[:, 1] <= .0035) & (b[:, 1] > np.maximum(.0045, a[:, 1]+.002))):
+        return False
+    return bool(np.median(a[:, 1]) >= .005
+                and np.median(b[:, 1]) <= .60*np.median(a[:, 1])
+                and np.percentile(b[:, 1], 85) <= .78*np.percentile(a[:, 1], 85))
 
 
 def rectify(rgb, grid):

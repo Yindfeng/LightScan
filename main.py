@@ -12,7 +12,7 @@ def main():
     from PySide6.QtWidgets import QApplication
     from ui.window import Window
     app = QApplication(sys.argv)
-    app.setApplicationName("轻扫 LightScan")
+    app.setApplicationName("LightScan")
     app.setOrganizationName("LightScan")
     app.setStyle("Fusion")
     app.setFont(QFont("Microsoft YaHei UI", 10))

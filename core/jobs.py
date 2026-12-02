@@ -12,7 +12,7 @@ from PIL import Image
 from .conversion import convert, WORD
 from .errors import describe_error
 from .enhance import process
-from .geometry import analyze
+from .scanning import analyze
 from .sources import discover, inspect, read_rgb, InputError, stamp
 
 
@@ -75,11 +75,11 @@ class PreviewData:
     pixels: tuple[int, int]
 
 
-def save_jpeg(image, path, quality):
+def save_image(image, path, image_format, **options):
     with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         scratch = Path(stream.name)
     try:
-        image.save(scratch, format="JPEG", quality=quality)
+        image.save(scratch, format=image_format, **options)
         os.replace(scratch, path)
     finally:
         scratch.unlink(missing_ok=True)
@@ -88,8 +88,8 @@ def save_jpeg(image, path, quality):
 def preview_job(page, cache, control, geom=None, full=False):
     control.check()
     token = sha256(repr((page.scan_key(), full)).encode()).hexdigest()[:32]
-    src = cache/f"{page.uid}-{page.settings.dpi if full else 'view'}.jpg"
-    out, thumb = cache/f"{token}.jpg", cache/f"{token}-thumb.jpg"
+    src = cache/f"{page.uid}-{page.settings.dpi if full else 'view'}.png"
+    out, thumb = cache/f"{token}.png", cache/f"{token}-thumb.jpg"
     rgb = read_rgb(page.source, None if full else 1500, dpi=page.settings.dpi if full else 150)
     control.check()
     if geom is None:
@@ -97,11 +97,13 @@ def preview_job(page, cache, control, geom=None, full=False):
     processed = process(rgb, page, geom)
     control.check()
     if not src.exists():
-        save_jpeg(Image.fromarray(rgb), src, 94)
+        save_image(Image.fromarray(rgb), src, "PNG", compress_level=3)
     im = Image.fromarray(processed)
-    save_jpeg(im, out, 94)
+    # The canvas (including 100% detail view) must show the processed pixels,
+    # without JPEG ringing or color subsampling around letters and pen strokes.
+    save_image(im, out, "PNG", compress_level=3)
     size = im.size
     im.thumbnail((68, 78))
-    save_jpeg(im, thumb, 85)
+    save_image(im, thumb, "JPEG", quality=85)
     return PreviewData(src, out, thumb, geom, size)
 

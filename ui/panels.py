@@ -57,7 +57,7 @@ class ExportDialog(QDialog):
         form = QFormLayout()
         form.setSpacing(10)
         self.kind = combo(KINDS)
-        self.name = QLineEdit("轻扫文档")
+        self.name = QLineEdit("LightScan 文档")
         self.folder = QLineEdit(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or str(Path.home()))
         if not Path(self.folder.text()).is_dir():
             self.folder.setText(str(Path.home()))
@@ -87,7 +87,7 @@ class ExportDialog(QDialog):
         self.dpi.setCurrentText("300")
         self.quality = QSpinBox()
         self.quality.setRange(65, 98)
-        self.quality.setValue(88)
+        self.quality.setValue(94)
         self.target = decimal(0, 0, 5000, " MB")
         self.target.setSpecialValueText("不限")
         for row, fields in enumerate([
