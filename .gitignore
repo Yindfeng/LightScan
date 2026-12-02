@@ -67,6 +67,7 @@ htmlcov/
 !/docs/images/mascot.png
 !/docs/images/workspace.png
 !/docs/images/export.png
+!/docs/images/intro-video.png
 
 # Publish only the established model provenance and numeric validation reports.
 /validation/*

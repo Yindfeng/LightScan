@@ -8,6 +8,8 @@
     &nbsp; · &nbsp;
     <a href="#三步完成一份文档">三步上手</a>
     &nbsp; · &nbsp;
+    <a href="docs/video.md">30 秒演示</a>
+    &nbsp; · &nbsp;
     <a href="docs/guide.md">使用指南</a>
     &nbsp; · &nbsp;
     <a href="https://github.com/Yindfeng/LightScan/issues">问题反馈</a>
@@ -25,6 +27,12 @@
 </p>
 
 <p align="center"><sub>软件真实界面。页面内容为专门编写的虚构操作示例，不代表实拍照片的增强效果。</sub></p>
+
+## 30 秒了解 LightScan
+
+[![播放 LightScan 30 秒介绍视频：导入、对齐、旋转、排序与 PDF 导出](docs/images/intro-video.png)](https://github.com/Yindfeng/LightScan/releases/download/v1.5.2/LightScan-1.5.2-intro-30s.mp4)
+
+**[观看 / 下载视频（MP4）](https://github.com/Yindfeng/LightScan/releases/download/v1.5.2/LightScan-1.5.2-intro-30s.mp4)** · 30 秒 · 1080p · 纯音乐，无配音。[画面与音乐说明](docs/video.md)
 
 ## 这些时候，用得上 LightScan
 
